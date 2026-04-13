@@ -1,17 +1,18 @@
 use crate::common::{Float, Vec2, Vec3, degrees_to_radians};
-use crate::film::Film;
-use crate::filter::{BoxFilter, Filter};
+use crate::film::{Film, TILE_LEN};
+use crate::filter::{Filter, GaussFilter};
 use crate::geo::{Pos, WorldDir};
 use crate::rand::{RandEngine, SquareSample, sample_disc};
 use crate::ray::Ray;
 use crate::renderer::Renderer;
 use crate::scene::Scene;
-use crate::spectrum::{Spectrum, WaveLenCnt};
+use crate::spectrum::Spectrum;
+use itertools::Itertools;
 use rand::prelude::SliceRandom;
 use rand::{RngExt, random, rng};
-use rayon::iter::IndexedParallelIterator;
 use rayon::iter::ParallelIterator;
-use rayon::prelude::ParallelSliceMut;
+use rayon::iter::{IndexedParallelIterator, ParallelBridge};
+use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
@@ -33,7 +34,7 @@ pub struct RenderOpts {
 impl RenderOpts {
     pub fn new(samples_per_pixel: usize) -> Self {
         Self {
-            samples_per_pixel: samples_per_pixel,
+            samples_per_pixel,
             max_depth: 50,
             min_rr_depth: 4,
             rr_p: 0.9,
@@ -52,13 +53,12 @@ pub struct CameraOpts {
     pub look_at: Pos,
     pub vup: WorldDir,
     pub shutter_open: Float,
-    pub debug: bool,
 }
 
 impl Default for CameraOpts {
     fn default() -> Self {
         Self {
-            filter: Box::new(BoxFilter { radius: 1. }),
+            filter: Box::new(GaussFilter::new(1., 1.0)),
             defocus_angle: 0.,
             focus_dist: 10.,
             look_from: Pos::origin(),
@@ -66,15 +66,14 @@ impl Default for CameraOpts {
             vfov: 90.0,
             vup: WorldDir::normalize(0., 1., 0.),
             shutter_open: 0.0,
-            debug: true,
         }
     }
 }
 
 #[derive(Debug)]
-struct PixelCoords {
-    x: usize,
-    y: usize,
+pub struct PixelCoords {
+    pub x: usize,
+    pub y: usize,
 }
 
 #[derive(Debug)]
@@ -86,7 +85,7 @@ pub struct Camera {
     pixel_delta_v: Vec3,
     defocus_dist_u: Vec3,
     defocus_dist_v: Vec3,
-    num_pixels_completed: AtomicUsize,
+    num_chunks_completed: AtomicUsize,
 }
 
 impl Camera {
@@ -126,76 +125,93 @@ impl Camera {
             pixel_delta_v,
             defocus_dist_u,
             defocus_dist_v,
-            num_pixels_completed: AtomicUsize::default(),
+            num_chunks_completed: AtomicUsize::default(),
         }
     }
 
     pub fn render(&self, scene: &Scene, opts: RenderOpts) -> Film {
         let start = Instant::now();
-        self.num_pixels_completed.store(0, Relaxed);
+        self.num_chunks_completed.store(0, Relaxed);
+        let film = Film::new(self.film_size.x, self.film_size.y);
+        assert_eq!(film.pixels.len(), self.film_size.x * self.film_size.y);
+        let radius = self.opts.filter.radius_usize();
+        // have to sample up to radius pixels outside the image so that all pixels get the same number of samples
+        let row_iter = (0..film.height + radius * 2).step_by(TILE_LEN);
+        let file_iter = (0..film.width + radius * 2).step_by(TILE_LEN);
         let threads = opts.num_threads.unwrap_or(rayon::current_num_threads());
+        let num_chunks = row_iter.len() * file_iter.len();
         println!(
-            "Running with {threads} threads, {} samples per pixel",
+            "Running with {threads} threads, {} samples per pixel. Splitting the image into {num_chunks} chunks",
             opts.samples_per_pixel
         );
-        let mut film = Film::new(self.film_size.x, self.film_size.y);
-        assert_eq!(film.pixels.len(), self.film_size.x * self.film_size.y);
-        let rows_per_chunk = film.height.div_ceil(threads * 8);
-        let chunk_size = rows_per_chunk * film.width;
-        film.pixels
-            .par_chunks_mut(chunk_size)
-            .enumerate()
-            .for_each(|(chunk_num, chunk)| {
-                self.render_chunk(chunk, chunk_num * chunk_size, scene, opts);
+        let film = Mutex::new(film);
+        row_iter
+            .cartesian_product(file_iter)
+            .par_bridge()
+            .for_each(|(row, file)| {
+                self.render_chunk(
+                    PixelCoords { x: file, y: row },
+                    scene,
+                    opts,
+                    &film,
+                    num_chunks,
+                );
             });
         let elapsed = start.elapsed();
         println!("Finished in {elapsed:?}");
-        film
+        film.into_inner().unwrap()
     }
 
     fn render_chunk(
         &self,
-        chunk: &mut [(Spectrum, WaveLenCnt)],
-        start_idx: usize,
+        start: PixelCoords,
         scene: &Scene,
         opts: RenderOpts,
+        film: &Mutex<Film>,
+        num_chunks: usize,
     ) {
-        assert!(chunk.len().is_multiple_of(self.film_size.x));
-        let incr = 1 << 15;
+        let filter = self.opts.filter.as_ref();
+        let radius = filter.radius() as isize;
+        let len = filter.radius_usize() * 2 + TILE_LEN;
+        let mut tile = vec![(Spectrum::black(), 0.); len * len];
+        let mut rng = rng();
         let renderer = Renderer::new(scene, opts);
-        for (i, (pixel, w)) in chunk.iter_mut().enumerate() {
-            let global_i = start_idx + i;
-            let x = global_i % self.film_size.x;
-            let y = global_i / self.film_size.x;
-            let ray_positions = Self::lhq_sample(opts.samples_per_pixel, &mut rng());
-            for sample in 0..opts.samples_per_pixel {
-                let ray = self.sample_ray(x, y, ray_positions[sample]);
-                let color = renderer.trace(&ray, 0, opts.rr_p, &mut rng());
-                *pixel += color;
-                *w += 1.; // TODO: Use Filter
-            }
-            if self.opts.debug && i > 0 && i.is_multiple_of(incr) {
-                let num_completed = self.num_pixels_completed.fetch_add(incr, Relaxed) + incr;
-                println!(
-                    "{0}% done",
-                    num_completed * 100 / (self.film_size.x * self.film_size.y)
-                );
+        for y in 0..len {
+            let global_y = (start.y + y) as isize - radius;
+            for x in 0..len {
+                let global_x = (start.x + x) as isize - radius;
+                let ray_position = Self::lhq_sample(opts.samples_per_pixel, &mut rng);
+                for offset in ray_position {
+                    let x = x as Float + offset.0.x;
+                    let y = y as Float + offset.0.y;
+                    let global_x = global_x as Float + offset.0.x;
+                    let global_y = global_y as Float + offset.0.y;
+                    let pixel_start = self.pixel00_loc
+                        + global_x * self.pixel_delta_u
+                        + global_y * self.pixel_delta_v;
+                    let dir = WorldDir::from_vec(pixel_start - self.opts.look_from);
+                    let origin = self.sample_ray_origin(&mut rng);
+                    let time = random::<Float>() * self.opts.shutter_open;
+                    debug_assert!((0. ..=self.opts.shutter_open).contains(&time));
+                    let ray = Ray::new(origin, dir, time);
+                    let sample = renderer.trace(&ray, 0, opts.rr_p, &mut rng);
+                    filter.insert(sample, x, y, tile.as_mut_slice(), len);
+                }
             }
         }
-        self.num_pixels_completed
-            .fetch_add(chunk.len() % incr, Relaxed);
-    }
-
-    pub fn sample_ray(&self, x: usize, y: usize, offset: SquareSample) -> Ray {
-        // let offset = sample_square(&mut rng());
-        let pixel_center = self.pixel00_loc
-            + ((x as Float + offset.0.x) * self.pixel_delta_u)
-            + ((y as Float + offset.0.y) * self.pixel_delta_v);
-        let dir = WorldDir::from_vec(pixel_center - self.opts.look_from);
-        let origin = self.sample_ray_origin(&mut rng());
-        let time = random::<Float>() * self.opts.shutter_open;
-        debug_assert!((0. ..=self.opts.shutter_open).contains(&time));
-        Ray::new(origin, dir, time)
+        let chunks_rendered = self.num_chunks_completed.fetch_add(1, Relaxed);
+        if chunks_rendered % 100 == 0 {
+            println!(
+                "{}% finished",
+                (chunks_rendered as Float * 100. / num_chunks as Float).round() as usize
+            );
+        }
+        film.lock().unwrap().insert(
+            start.x as isize - radius,
+            start.y as isize - radius,
+            tile,
+            len as isize,
+        );
     }
 
     fn sample_ray_origin(&self, rng: &mut RandEngine) -> Pos {
@@ -210,12 +226,11 @@ impl Camera {
     // latin hypercube sampling, a version of stratified sampling
     fn lhq_sample(num_samples: usize, rng: &mut RandEngine) -> Vec<SquareSample> {
         let w = 1. / num_samples as Float;
-        let mut f = |i: usize| (i as Float + rng.random::<Float>()) * w - 0.5;
         let mut x = Vec::with_capacity(num_samples);
         let mut y = Vec::with_capacity(num_samples);
         for i in 0..num_samples {
-            x.push(f(i));
-            y.push(f(i));
+            x.push((i as Float + rng.random::<Float>()) * w);
+            y.push((i as Float + rng.random::<Float>()) * w);
         }
         y.shuffle(rng);
         x.into_iter()

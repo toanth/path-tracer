@@ -20,3 +20,4 @@ float_eq = "1.0.1"
 anyhow = "1.0"
 derive_more = { version = "2.1", features = ["full"] }
 rayon = "1.11"
+itertools = "0.14"

@@ -1,6 +1,10 @@
 use crate::spectrum::{Spectrum, WaveLenCnt};
 use image::{Rgb, Rgb32FImage};
 
+pub const TILE_LEN: usize = 16;
+
+pub type Tile = Vec<(Spectrum, WaveLenCnt)>;
+
 #[derive(Debug, Clone)]
 pub struct Film {
     pub pixels: Vec<(Spectrum, WaveLenCnt)>,
@@ -21,6 +25,27 @@ impl Film {
         let width = width.max(1);
         let height = (width as f64 / ratio).round().max(1.0) as usize;
         Self::new(width, height)
+    }
+
+    pub fn insert(&mut self, x: isize, y: isize, tile: Tile, size: isize) {
+        assert_eq!(size * size, tile.len() as isize);
+        assert!(x >= -size && x < self.width as isize + size);
+        assert!(y >= -size && y < self.height as isize + size);
+        for dy in 0..size {
+            let y = y + dy;
+            for dx in 0..size {
+                let x = x + dx;
+                if x < 0 || x >= self.width as isize || y < 0 || y >= self.height as isize {
+                    continue;
+                }
+                let idx = y * self.width as isize + x;
+                let tile_idx = dy * size + dx;
+                let (spectrum, weight) = &mut self.pixels[idx as usize];
+                let (sample, add_weight) = tile[tile_idx as usize];
+                *spectrum += sample;
+                *weight += add_weight;
+            }
+        }
     }
 
     pub fn pixel_normalized(&self, x: usize, y: usize) -> Spectrum {

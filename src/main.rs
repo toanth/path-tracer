@@ -1,5 +1,4 @@
 #![feature(adt_const_params)]
-#![feature(vec_from_fn)]
 extern crate core;
 
 mod bsdf;
@@ -637,7 +636,7 @@ fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
     scene.add(global_fog);
 
     let emat = Lambertian::new(ImageTexture::new(
-        PathBuf::from_str("earthmap.jpg")?,
+        PathBuf::from_str("images/earthmap.jpg")?,
         scene.texture_store(),
     )?);
     scene.add(Sphere::new(
@@ -896,7 +895,7 @@ enum Scenes {
 
 pub fn main() -> Res<()> {
     let path = Path::new("output.ppm");
-    let opt = Scenes::CheckeredSpheres;
+    let opt = Scenes::NextWeek;
     let film = match opt {
         Scenes::SimpleSphere => simple_spheres(),
         Scenes::BouncingSpheres => bouncing_spheres(),

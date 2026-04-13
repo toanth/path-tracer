@@ -6,7 +6,7 @@ use nalgebra::{Matrix3, SVector, Vector3};
 use rand::RngExt;
 use std::fmt::{Display, Formatter};
 use std::hash::Hash;
-use std::ops::{Add, Deref, Div, Mul};
+use std::ops::{Deref, Div, Mul};
 use std::range::RangeInclusive;
 use std::sync::LazyLock;
 

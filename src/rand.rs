@@ -7,12 +7,13 @@ use std::f64::consts::PI;
 
 pub type RandEngine = ThreadRng;
 
+// in [0..1]x[0..1]
 #[derive(Debug, Clone, Copy)]
 pub struct SquareSample(pub Vec2);
 
 pub fn sample_square(rng: &mut RandEngine) -> SquareSample {
-    let x = rng.random::<Float>() - 0.5;
-    let y = rng.random::<Float>() - 0.5;
+    let x = rng.random::<Float>();
+    let y = rng.random::<Float>();
     SquareSample(Vec2::new(x, y))
 }
 

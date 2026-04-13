@@ -1,5 +1,6 @@
 use crate::common::Res;
 use crate::spectrum::{Spectrum, WaveLenCnt};
+use anyhow::anyhow;
 use image::ImageReader;
 use std::path::{Path, PathBuf};
 
@@ -11,7 +12,8 @@ pub struct Image {
 
 impl Image {
     pub fn load(filename: PathBuf) -> Res<Self> {
-        let reader = ImageReader::open(&filename)?;
+        let reader = ImageReader::open(&filename)
+            .map_err(|e| anyhow!("Couldn't load image '{}': {e}", filename.display()))?;
         let mut res = reader.decode();
         if res.is_err() {
             eprintln!(

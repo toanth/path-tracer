@@ -208,6 +208,24 @@ pub struct AABB {
 }
 
 impl AABB {
+    pub fn zero_origin() -> Self {
+        Self {
+            intervals: [Interval {
+                start: 0.,
+                last: 0.,
+            }; 3],
+        }
+    }
+
+    pub fn invalid() -> Self {
+        Self {
+            intervals: [Interval {
+                start: Float::INFINITY,
+                last: -Float::INFINITY,
+            }; 3],
+        }
+    }
+
     pub fn new(a: Pos, b: Pos) -> Self {
         let x = Interval::from(a.x.min(b.x)..=a.x.max(b.x)).pad_to_min(1e-4);
         let y = Interval::from(a.y.min(b.y)..=a.y.max(b.y)).pad_to_min(1e-4);
@@ -281,6 +299,14 @@ impl AABB {
 
     pub fn max(&self) -> Pos {
         Pos::new(self.x().last, self.y().last, self.z().last)
+    }
+
+    pub fn center(&self) -> Pos {
+        Pos::new(self.x().mid(), self.y().mid(), self.z().mid())
+    }
+
+    pub fn axis(&self, axis: Axis) -> Interval {
+        self.intervals[axis as usize]
     }
 
     pub fn longest_axis(&self) -> Axis {
@@ -362,7 +388,7 @@ impl Add<Vec3> for AABB {
     }
 }
 
-pub fn compare_min(a: &AABB, b: &AABB, axis: Axis) -> Ordering {
+pub fn compare_mid(a: &AABB, b: &AABB, axis: Axis) -> Ordering {
     a.intervals[axis as usize]
         .start
         .total_cmp(&b.intervals[axis as usize].start)

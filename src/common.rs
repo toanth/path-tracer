@@ -31,7 +31,11 @@ pub trait IntervalTrait {
 
     fn intersect(a: Self, b: Self) -> Self;
 
+    fn mid(&self) -> Float;
+
     fn size(&self) -> Float;
+
+    fn rel_t(&self, p: Float) -> Float;
 }
 
 impl IntervalTrait for Interval {
@@ -79,8 +83,16 @@ impl IntervalTrait for Interval {
         Self { start, last }
     }
 
+    fn mid(&self) -> Float {
+        self.start + (self.last - self.start) / 2.
+    }
+
     fn size(&self) -> Float {
         self.last - self.start
+    }
+
+    fn rel_t(&self, p: Float) -> Float {
+        (p - self.start) / self.size()
     }
 }
 

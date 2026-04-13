@@ -1,0 +1,97 @@
+use std::f64::consts::PI;
+use std::range::RangeInclusive;
+
+pub type Float = f64;
+
+// use nalgebra::Vec3;
+pub type Vec2 = nalgebra::Vector2<Float>;
+pub type Vec3 = nalgebra::Vector3<Float>;
+
+pub type Res<T> = anyhow::Result<T>;
+
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub struct Degree(pub Float);
+
+pub type Interval = RangeInclusive<Float>;
+
+pub trait IntervalTrait {
+    fn clamp(&self, x: Float) -> Float;
+
+    fn pad_to_min(self, min: Float) -> Self;
+
+    fn expand(self, delta: Float) -> Self;
+
+    fn surrounds(self, x: Float) -> bool;
+
+    fn overlaps(self, other: Self) -> bool;
+
+    fn includes(self, other: Self) -> bool;
+
+    fn bounding(a: Self, b: Self) -> Self;
+
+    fn intersect(a: Self, b: Self) -> Self;
+
+    fn size(&self) -> Float;
+}
+
+impl IntervalTrait for Interval {
+    fn clamp(&self, x: Float) -> Float {
+        x.clamp(self.start, self.last)
+    }
+
+    fn pad_to_min(self, min: Float) -> Self {
+        if self.size() < min {
+            self.expand(min);
+        }
+        self
+    }
+
+    fn expand(mut self, delta: Float) -> Self {
+        let padding = delta / 2.;
+        self.start -= padding;
+        self.last += padding;
+        self
+    }
+
+    fn surrounds(self, x: Float) -> bool {
+        self.start < x && x < self.last
+    }
+
+    fn overlaps(self, other: Self) -> bool {
+        let min = self.start.max(other.start);
+        let max = self.last.min(other.last);
+        min < max
+    }
+
+    fn includes(self, other: Self) -> bool {
+        self.start <= other.start && self.last >= other.last
+    }
+
+    fn bounding(a: Self, b: Self) -> Self {
+        let start = a.start.min(b.start);
+        let last = a.last.max(b.last);
+        Self { start, last }
+    }
+
+    fn intersect(a: Self, b: Self) -> Self {
+        let start = a.start.max(b.start);
+        let last = a.last.min(b.last);
+        Self { start, last }
+    }
+
+    fn size(&self) -> Float {
+        self.last - self.start
+    }
+}
+
+pub fn degrees_to_radians(degrees: Float) -> Float {
+    degrees * PI / 180.0
+}
+
+pub fn lerp(a: Float, b: Float, t: Float) -> Float {
+    a + (b - a) * t
+}
+
+pub fn lerpi(a: usize, b: usize, t: Float) -> Float {
+    lerp(a as Float, b as Float, t)
+}

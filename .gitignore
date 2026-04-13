@@ -1,0 +1,9 @@
+/target
+*.ppm
+*.hdr
+*.png
+*.jpg
+images/
+*.out
+.idea/
+Cargo.lock

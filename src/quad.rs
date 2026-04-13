@@ -1,0 +1,151 @@
+use crate::bsdf::Bsdf;
+use crate::common::{Float, Interval, Vec3};
+use crate::geo::{AABB, INF_RAY, Normal, Pos, Uv, WorldDir, WorldVec};
+use crate::instance::Instance;
+use crate::intersection::Intersection;
+use crate::object::Object;
+use crate::rand::RandEngine;
+use crate::ray::Ray;
+use rand::RngExt;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct Quad {
+    q: Pos,
+    u: WorldVec,
+    v: WorldVec,
+    normal: Normal,
+    w: WorldVec,
+    d: Float,
+    bbox: AABB,
+    area: Float,
+    bsdf: Arc<dyn Bsdf>,
+}
+
+impl Quad {
+    pub fn new(q: Pos, u: WorldVec, v: WorldVec, bsdf: Arc<dyn Bsdf>) -> Self {
+        let n = u.cross(&v);
+        let normal = Normal::from_vec(n);
+        let d = q.coords.dot(&normal);
+        let w = WorldVec(n / n.dot(&n));
+        let diag1 = AABB::new(q, q + u.0 + v.0);
+        let diag2 = AABB::new(q + u.0, q + v.0);
+        let area = n.norm();
+        let bbox = AABB::bounding(&diag1, &diag2);
+        Self {
+            q,
+            u,
+            v,
+            normal,
+            w,
+            d,
+            bbox,
+            area,
+            bsdf,
+        }
+    }
+
+    fn interior_coords(&self, a: Float, b: Float) -> Option<Uv> {
+        let unit_interval = Interval::from(0. ..=1.);
+        if !unit_interval.contains(&a) || !unit_interval.contains(&b) {
+            return None;
+        }
+        Some(Uv::new(a, b))
+    }
+}
+
+impl Object for Quad {
+    fn bbox(&self) -> &AABB {
+        &self.bbox
+    }
+
+    fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
+        let denom = self.normal.dot(&ray.d);
+        if denom.abs() < 1e-8 {
+            return None;
+        }
+        let t = (self.d - self.normal.dot(&ray.o.coords)) / denom;
+        if !valid_t.contains(&t) {
+            return None;
+        }
+        let point = ray.at(t);
+        let vec = point - self.q;
+        let alpha = self.w.dot(&vec.cross(&self.v.0));
+        let beta = self.w.dot(&self.u.cross(&vec));
+        let uv = self.interior_coords(alpha, beta)?;
+        Some(Intersection::new(
+            ray.clone(),
+            t,
+            point,
+            self.normal,
+            uv,
+            self.bsdf(),
+        ))
+    }
+
+    fn bsdf(&self) -> &dyn Bsdf {
+        self.bsdf.as_ref()
+    }
+
+    fn pdf_value(&self, ray: &Ray) -> Float {
+        let Some(isect) = self.intersect(&ray, INF_RAY) else {
+            return 0.0;
+        };
+        let dist_sq = isect.t * isect.t;
+        let cosine = ray.d.dot(&isect.normal).abs();
+        dist_sq / (cosine * self.area) + 1e-8
+    }
+
+    fn random(&self, origin: &Pos, _time: Float, rng: &mut RandEngine) -> WorldDir {
+        let p = self.q + rng.random::<Float>() * self.u.0 + rng.random::<Float>() * self.v.0;
+        WorldDir::from_vec(p - origin)
+    }
+}
+
+pub fn make_box(a: Pos, b: Pos, bsdf: Arc<dyn Bsdf>) -> Instance {
+    let mut sides: Vec<Arc<dyn Object>> = vec![];
+    let bbox = AABB::new(a, b);
+    let min = bbox.min();
+    let max = bbox.max();
+    let dx = Vec3::new(max.x - min.x, 0., 0.);
+    let dy = Vec3::new(0., max.y - min.y, 0.);
+    let dz = Vec3::new(0., 0., max.z - min.z);
+
+    sides.push(Arc::new(Quad::new(
+        Pos::new(min.x, min.y, max.z),
+        WorldVec(dx),
+        WorldVec(dy),
+        bsdf.clone(),
+    ))); // front
+    sides.push(Arc::new(Quad::new(
+        Pos::new(max.x, min.y, max.z),
+        WorldVec(-dz),
+        WorldVec(dy),
+        bsdf.clone(),
+    ))); // right
+    sides.push(Arc::new(Quad::new(
+        Pos::new(max.x, min.y, min.z),
+        WorldVec(-dx),
+        WorldVec(dy),
+        bsdf.clone(),
+    ))); // back
+    sides.push(Arc::new(Quad::new(
+        Pos::new(min.x, min.y, min.z),
+        WorldVec(dz),
+        WorldVec(dy),
+        bsdf.clone(),
+    ))); // left
+    sides.push(Arc::new(Quad::new(
+        Pos::new(min.x, max.y, max.z),
+        WorldVec(dx),
+        WorldVec(-dz),
+        bsdf.clone(),
+    ))); // top
+    sides.push(Arc::new(Quad::new(
+        Pos::new(min.x, min.y, min.z),
+        WorldVec(dx),
+        WorldVec(dz),
+        bsdf.clone(),
+    ))); // bottom
+    Instance::new(sides)
+}

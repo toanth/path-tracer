@@ -1,0 +1,22 @@
+[package]
+name = "ray_tracer"
+version = "0.1.0"
+edition = "2024"
+
+[profile.rel_dbg]
+inherits = "release"
+debug-assertions = true
+
+
+[dependencies]
+nalgebra = "0.34"
+#png = "0.17.9"
+image = "0.25"
+#egui = "0.34"
+#eframe = "0.34"
+egui_extras = { version = "0.34.0", features = ["image"] }
+rand = "0.10"
+float_eq = "1.0.1"
+anyhow = "1.0"
+derive_more = { version = "2.1", features = ["full"] }
+rayon = "1.11"

@@ -1,0 +1,936 @@
+#![feature(adt_const_params)]
+#![feature(vec_from_fn)]
+extern crate core;
+
+mod bsdf;
+mod bvh;
+mod camera;
+mod common;
+mod export;
+mod film;
+mod filter;
+mod geo;
+mod image;
+mod instance;
+mod intersection;
+mod medium;
+mod noise;
+mod object;
+mod pdf;
+mod quad;
+mod rand;
+mod ray;
+mod renderer;
+mod scene;
+mod spectrum;
+mod sphere;
+mod texture;
+mod transform;
+
+use crate::bsdf::{Dielectric, DiffuseLight, Lambertian, Metal};
+use crate::camera::{Camera, CameraOpts, RenderOpts};
+use crate::common::{Degree, Float, Res, Vec3};
+use crate::export::write_ppm;
+use crate::geo::{Pos, WorldDir, WorldVec};
+// use eframe::{Frame, egui};
+// use egui::{ColorImage, Context, ImageSource, Key, Ui};
+use crate::film::Film;
+use crate::instance::Instance;
+use crate::medium::ConvexConstantMedium;
+use crate::object::{EnvMap, ObjList, Object, Rotate, Translate};
+use crate::quad::{Quad, make_box};
+use crate::scene::Scene;
+use crate::sphere::Sphere;
+use crate::texture::{CheckerTexture, ImageTexture, NoiseTexture};
+use ::rand::{RngExt, random, random_range, rng};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::Arc;
+// use eframe::{Frame, egui};
+// use egui::{ColorImage, Context, ImageSource, Key, Ui};
+use spectrum::Spectrum;
+//
+// type EguiImage = egui::Image<'static>;
+//
+// struct Gui {
+//     request_close: bool,
+//     image_buf: Image,
+//     displayed_image: EguiImage,
+// } // empty
+//
+// // fn to_retained_image(img: &Image) -> EguiImage {
+// //     let color_img = ColorImage::from_rgba_unmultiplied(
+// //         [img.width, img.height],
+// //         img.to_rgba_u8_image().as_raw().as_slice(),
+// //     );
+// //     EguiImage::from_color_image("black_image", color_img)
+// // }
+//
+// impl Default for Gui {
+//     fn default() -> Self {
+//         let img = Image::new(500, 500);
+//         Gui {
+//             request_close: false,
+//             image_buf: img.clone(),
+//             // displayed_image: RetainedImage::from_color_image("empty", img.to_rgba_image()),
+//             displayed_image: to_retained_image(&img),
+//         }
+//     }
+// }
+//
+// impl eframe::App for Gui {
+//     fn update(&mut self, ctx: &Context, frame: &mut Frame) {
+//         egui::CentralPanel::default().show(ctx, |ui| {
+//             ui.heading("Ray Tracer");
+//             if ctx.input(|i| i.key_pressed(Key::Escape)) {
+//                 self.request_close = true;
+//             }
+//             self.displayed_image = to_retained_image(&self.image_buf);
+//             self.displayed_image.show(ui);
+//             let x = get_default_rng().gen_range(0..self.image_buf.width);
+//             let y = get_default_rng().gen_range(0..self.image_buf.height);
+//             self.image_buf.add_sample_times_weight(
+//                 x,
+//                 y,
+//                 if x > y {
+//                     Color::white()
+//                 } else {
+//                     Color::from_rgb(0.0, 1.0, 1.0)
+//                 },
+//                 0.5,
+//             );
+//         });
+//
+//         if self.request_close {
+//             egui::Window::new("Do you really want to quit?")
+//                 .collapsible(false)
+//                 .resizable(false)
+//                 .show(ctx, |ui| {
+//                     ui.horizontal(|ui| {
+//                         if ui.button("Cancel").clicked() {
+//                             self.request_close = false;
+//                         }
+//                         if ui.button("Ok").clicked() {
+//                             frame.close();
+//                         }
+//                     });
+//                 });
+//         }
+//     }
+// fn ui(&mut self, _: &mut Ui, _: &mut Frame) { todo!() }
+// }
+
+fn simple_spheres() -> Film {
+    let mut scene = Scene::default();
+    let ground_material = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.8, 0.8, 0.0),
+        scene.texture_store(),
+    ));
+    let center_material = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.1, 0.2, 0.5),
+        scene.texture_store(),
+    ));
+    let left_material = Arc::new(Dielectric::new(1.5));
+    let right_material = Arc::new(Metal::new(Spectrum::from_rgb(0.8, 0.6, 0.2), 1.));
+    let bubble_material = Arc::new(Dielectric::new(1. / 1.5));
+    scene.add(Sphere::new(
+        Pos::new(0., -100.5, -1.),
+        100.,
+        ground_material,
+    ));
+    scene.add(Sphere::new(Pos::new(0., 0., -1.2), 0.5, center_material));
+    scene.add(Sphere::new(Pos::new(-1., 0., -1.), 0.5, left_material));
+    scene.add(Sphere::new(Pos::new(1., 0., -1.), 0.5, right_material));
+    scene.add(Sphere::new(Pos::new(-1., 0., -1.), 0.4, bubble_material));
+    scene.finish();
+    let mut opts = CameraOpts::default();
+    opts.look_from = Pos::new(-2., 2., 1.);
+    opts.look_at = Pos::new(0., 0., -1.);
+    opts.vup = WorldDir::normalize(0., 1., 0.);
+    opts.vfov = 20.;
+    opts.defocus_angle = 4.;
+    opts.focus_dist = 3.4;
+    let camera = Camera::new(400, 16. / 9., opts);
+    camera.render(&scene, RenderOpts::new(100))
+}
+
+fn bouncing_spheres() -> Film {
+    let mut scene = Scene::default();
+
+    let checker = CheckerTexture::new_for_colors(
+        Spectrum::from_rgb(0.2, 0.3, 0.1),
+        Spectrum::from_rgb(0.9, 0.9, 0.9),
+        0.32,
+        scene.texture_store(),
+    );
+    let ground_material = Arc::new(Lambertian::new(checker));
+    scene.add(Sphere::new(
+        Pos::new(0., -1000., 0.),
+        1000.,
+        ground_material,
+    ));
+
+    for a in -11..11 {
+        for b in -11..11 {
+            let choose_mat: Float = random();
+            let center = Pos::new(
+                a as f64 + 0.9 * random::<Float>(),
+                0.2,
+                b as f64 + 0.9 * random::<Float>(),
+            );
+
+            if (center - Pos::new(4., 0.2, 0.)).norm() <= 0.9 {
+                continue;
+            }
+            if choose_mat < 0.8 {
+                let albedo = Spectrum::rand(&mut rng()) * Spectrum::rand(&mut rng());
+                let center2 = center + Vec3::new(0., random::<Float>() / 2., 0.);
+                let sphere_mat =
+                    Arc::new(Lambertian::new_with_color(albedo, scene.texture_store()));
+                scene.add(Sphere::new_moving(center, center2, 0.2, sphere_mat));
+                // scene.add(Sphere::new(center, 0.2, sphere_mat));
+            } else if choose_mat < 0.95 {
+                let albedo = Spectrum::rand(&mut rng());
+                let fuzz = random_range(0.5..1.);
+                let sphere_mat = Arc::new(Metal::new(albedo, fuzz));
+                scene.add(Sphere::new(center, 0.2, sphere_mat));
+            } else {
+                let sphere_mat = Arc::new(Dielectric::new(1.5));
+                scene.add(Sphere::new(center, 0.2, sphere_mat));
+            };
+        }
+    }
+
+    let material1 = Arc::new(Dielectric::new(1.5));
+    scene.add(Sphere::new(Pos::new(0., 1., 0.), 1.0, material1));
+
+    let material2 = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.4, 0.2, 0.1),
+        scene.texture_store(),
+    ));
+    scene.add(Sphere::new(Pos::new(-4., 1., 0.), 1., material2));
+
+    let material3 = Arc::new(Metal::new(Spectrum::from_rgb(0.7, 0.6, 0.5), 0.0));
+    scene.add(Sphere::new(Pos::new(4., 1., 0.), 1., material3));
+
+    scene.finish();
+
+    let mut opts = CameraOpts::default();
+    opts.vfov = 20.;
+    opts.look_from = Pos::new(13., 2., 3.);
+    opts.look_at = Pos::new(0., 0., 0.);
+    opts.defocus_angle = 0.; //0.6;
+    opts.focus_dist = 10.0;
+    opts.shutter_open = 0.2; //0.5;
+    let camera = Camera::new(400, 16. / 9., opts);
+
+    camera.render(&scene, RenderOpts::new(100))
+}
+
+fn checkered_spheres() -> Film {
+    let mut scene = Scene::default();
+    let checker = Arc::new(Lambertian::new(CheckerTexture::new_for_colors(
+        Spectrum::from_rgb(0.2, 0.3, 0.1),
+        Spectrum::from_rgb(0.9, 0.9, 0.9),
+        0.32,
+        scene.texture_store(),
+    )));
+    scene.add(Sphere::new(Pos::new(0., -10., 0.), 10., checker.clone()));
+    scene.add(Sphere::new(Pos::new(0., 10., 0.), 10., checker));
+    scene.finish();
+    let mut opts = CameraOpts::default();
+    opts.vfov = 20.;
+    opts.look_from = Pos::new(13., 2., 3.);
+    opts.look_at = Pos::new(0., 0., 0.);
+    opts.vup = WorldDir::normalize(0., 1., 0.);
+    opts.defocus_angle = 0.;
+    let camera = Camera::new(400, 16. / 9., opts);
+    camera.render(&scene, RenderOpts::new(100))
+}
+
+fn earth() -> Res<Film> {
+    let mut scene = Scene::default();
+    let earth = ImageTexture::new(
+        PathBuf::from_str("images/earthmap.jpg")?,
+        scene.texture_store(),
+    )?;
+    let earth = Arc::new(Lambertian::new(earth));
+    let globe = Sphere::new(Pos::origin(), 2., earth);
+    scene.add(globe);
+    scene.finish();
+    let mut opts = CameraOpts::default();
+    opts.vfov = 20.;
+    opts.look_from = Pos::new(0., 0., 12.);
+    opts.look_at = Pos::new(0., 0., 0.);
+    let camera = Camera::new(400, 16. / 9., opts);
+    Ok(camera.render(&scene, RenderOpts::new(100)))
+}
+
+fn perlin_spheres() -> Film {
+    let mut scene = Scene::default();
+    let perlin = Arc::new(NoiseTexture::new(4., &mut rng()));
+    let perlin = Arc::new(Lambertian::new(perlin));
+    scene.add(Sphere::new(Pos::new(0., -1000., 0.), 1000., perlin.clone()));
+    scene.add(Sphere::new(Pos::new(0., 2., 0.), 2., perlin));
+    scene.finish();
+    let mut opts = CameraOpts::default();
+    opts.vfov = 20.;
+    opts.look_from = Pos::new(13., 2., 3.);
+    opts.look_at = Pos::new(0., 0., 0.);
+    let camera = Camera::new(400, 16. / 9., opts);
+    camera.render(&scene, RenderOpts::new(100))
+}
+
+fn quads() -> Film {
+    let mut scene = Scene::default();
+    let left_red = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(1., 0.2, 0.2),
+        scene.texture_store(),
+    ));
+    let back_green = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.2, 1., 0.2),
+        scene.texture_store(),
+    ));
+    let right_blue = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.2, 0.2, 1.0),
+        scene.texture_store(),
+    ));
+    let upper_orange = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(1., 0.5, 0.),
+        scene.texture_store(),
+    ));
+    let lower_teal = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.2, 0.8, 0.8),
+        scene.texture_store(),
+    ));
+
+    scene.add(Quad::new(
+        Pos::new(-3., -2., 5.),
+        WorldVec(Vec3::new(0., 0., -4.)),
+        WorldVec(Vec3::new(0., 4., 0.)),
+        left_red,
+    ));
+    scene.add(Quad::new(
+        Pos::new(-2., -2., 0.),
+        WorldVec(Vec3::new(4., 0., 0.)),
+        WorldVec(Vec3::new(0., 4., 0.)),
+        back_green,
+    ));
+    scene.add(Quad::new(
+        Pos::new(3., -2., 1.),
+        WorldVec(Vec3::new(0., 0., 4.)),
+        WorldVec(Vec3::new(0., 4., 0.)),
+        right_blue,
+    ));
+    scene.add(Quad::new(
+        Pos::new(-2., 3., 1.),
+        WorldVec(Vec3::new(4., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., 4.)),
+        upper_orange,
+    ));
+    scene.add(Quad::new(
+        Pos::new(-2., -3., 5.),
+        WorldVec(Vec3::new(4., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., -4.)),
+        lower_teal,
+    ));
+    scene.finish();
+    let mut opts = CameraOpts::default();
+    opts.vfov = 80.;
+    opts.look_from = Pos::new(0., 0., 9.);
+    opts.look_at = Pos::new(0., 0., 0.);
+    let camera = Camera::new(400, 1., opts);
+    camera.render(&scene, RenderOpts::new(100))
+}
+
+fn simple_light() -> Film {
+    let mut scene = Scene::default();
+    let pertext = Arc::new(NoiseTexture::new(4., &mut rng()));
+    let pertext = Arc::new(Lambertian::new(pertext));
+    scene.add(Sphere::new(
+        Pos::new(0., -1000., 0.),
+        1000.,
+        pertext.clone(),
+    ));
+    scene.add(Sphere::new(Pos::new(0., 2., 0.), 2., pertext));
+
+    let difflight = Arc::new(DiffuseLight::new_with_color(
+        Spectrum::from_rgb(4., 4., 4.),
+        scene.texture_store(),
+    ));
+    scene.add(Quad::new(
+        Pos::new(3., 1., -2.),
+        WorldVec(Vec3::new(2., 0., 0.)),
+        WorldVec(Vec3::new(0., 2., 0.)),
+        difflight.clone(),
+    ));
+    scene.add(Sphere::new(Pos::new(0., 7., 0.), 2., difflight));
+    scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
+    scene.finish();
+    let mut opts = CameraOpts::default();
+    opts.vfov = 20.;
+    opts.look_from = Pos::new(26., 3., 6.);
+    opts.look_at = Pos::new(0., 2., 0.);
+    let camera = Camera::new(400, 16. / 9., opts);
+    camera.render(&scene, RenderOpts::new(100))
+}
+
+fn cornell_box() -> Film {
+    let mut scene = Scene::default();
+
+    let red = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.65, 0.05, 0.05),
+        scene.texture_store(),
+    ));
+    let white = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.73, 0.73, 0.73),
+        scene.texture_store(),
+    ));
+    let green = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.12, 0.45, 0.15),
+        scene.texture_store(),
+    ));
+    let light = Arc::new(DiffuseLight::new_with_color(
+        Spectrum::from_rgb(15., 15., 15.),
+        scene.texture_store(),
+    ));
+
+    scene.add(Quad::new(
+        Pos::new(555., 0., 0.),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        green,
+    ));
+    scene.add(Quad::new(
+        Pos::new(0., 0., 0.),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        red,
+    ));
+    let light = Arc::new(Quad::new(
+        Pos::new(343., 554., 332.),
+        WorldVec(Vec3::new(-130., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., -105.)),
+        light,
+    ));
+    scene.add_arc(light.clone());
+    scene.lights = ObjList::single(light);
+    scene.add(Quad::new(
+        Pos::new(0., 0., 0.),
+        WorldVec(Vec3::new(555., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        white.clone(),
+    ));
+    scene.add(Quad::new(
+        Pos::new(555., 555., 555.),
+        WorldVec(Vec3::new(-555., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., -555.)),
+        white.clone(),
+    ));
+    scene.add(Quad::new(
+        Pos::new(0., 0., 555.),
+        WorldVec(Vec3::new(555., 0., 0.)),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        white.clone(),
+    ));
+    let box1 = Arc::new(make_box(
+        Pos::new(0., 0., 0.),
+        Pos::new(165., 330., 165.),
+        white.clone(),
+    ));
+    let box1 = Arc::new(Rotate::new(Degree(15.), box1));
+    let box1 = Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1);
+    scene.add(box1);
+    let box2 = Arc::new(make_box(
+        Pos::new(0., 0., 0.),
+        Pos::new(165., 165., 165.),
+        white.clone(),
+    ));
+    let box2 = Arc::new(Rotate::new(Degree(-18.), box2));
+    let box2 = Translate::new(WorldVec(Vec3::new(130., 0., 65.)), box2);
+    scene.add(box2);
+    scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
+    scene.finish();
+
+    let mut opts = CameraOpts::default();
+    opts.vfov = 40.;
+    opts.look_from = Pos::new(278., 278., -800.);
+    opts.look_at = Pos::new(278., 278., 0.);
+    let camera = Camera::new(600, 1., opts);
+    camera.render(&scene, RenderOpts::new(1000))
+}
+
+fn cornell_smoke() -> Film {
+    let mut scene = Scene::default();
+
+    let red = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.65, 0.05, 0.05),
+        scene.texture_store(),
+    ));
+    let white = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.73, 0.73, 0.73),
+        scene.texture_store(),
+    ));
+    let green = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.12, 0.45, 0.15),
+        scene.texture_store(),
+    ));
+    let light = Arc::new(DiffuseLight::new_with_color(
+        Spectrum::from_rgb(15., 15., 15.),
+        scene.texture_store(),
+    ));
+
+    scene.add(Quad::new(
+        Pos::new(555., 0., 0.),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        green,
+    ));
+    scene.add(Quad::new(
+        Pos::new(0., 0., 0.),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        red,
+    ));
+    let light = Quad::new(
+        Pos::new(343., 554., 332.),
+        WorldVec(Vec3::new(-130., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., -105.)),
+        light,
+    );
+    scene.add(light.clone());
+    scene.lights = ObjList::single(Arc::new(light));
+    scene.add(Quad::new(
+        Pos::new(0., 0., 0.),
+        WorldVec(Vec3::new(555., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        white.clone(),
+    ));
+    scene.add(Quad::new(
+        Pos::new(555., 555., 555.),
+        WorldVec(Vec3::new(-555., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., -555.)),
+        white.clone(),
+    ));
+    scene.add(Quad::new(
+        Pos::new(0., 0., 555.),
+        WorldVec(Vec3::new(555., 0., 0.)),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        white.clone(),
+    ));
+    let box1 = Arc::new(make_box(
+        Pos::new(0., 0., 0.),
+        Pos::new(165., 330., 165.),
+        white.clone(),
+    ));
+    let box1 = Arc::new(Rotate::new(Degree(15.), box1));
+    let box1 = Arc::new(Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1));
+    let box1 =
+        ConvexConstantMedium::new_with_color(box1, 0.01, Spectrum::black(), scene.texture_store());
+    scene.add(box1);
+    let box2 = Arc::new(make_box(
+        Pos::new(0., 0., 0.),
+        Pos::new(165., 165., 165.),
+        white.clone(),
+    ));
+    let box2 = Arc::new(Rotate::new(Degree(-18.), box2));
+    let box2 = Arc::new(Translate::new(WorldVec(Vec3::new(130., 0., 65.)), box2));
+    let box2 =
+        ConvexConstantMedium::new_with_color(box2, 0.01, Spectrum::white(), scene.texture_store());
+    scene.add(box2);
+    scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
+    scene.finish();
+
+    let mut opts = CameraOpts::default();
+    opts.vfov = 40.;
+    opts.look_from = Pos::new(278., 278., -800.);
+    opts.look_at = Pos::new(278., 278., 0.);
+    let camera = Camera::new(600, 1., opts);
+    camera.render(&scene, RenderOpts::new(500))
+}
+
+fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
+    let mut scene = Scene::new_with_black_env();
+    let ground = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.48, 0.83, 0.53),
+        scene.texture_store(),
+    ));
+
+    let mut boxes1: Vec<Arc<dyn Object>> = vec![];
+    let boxes_per_side = 20;
+    for i in 0..boxes_per_side {
+        for j in 0..boxes_per_side {
+            let w = 100.0;
+            let x0 = -1000.0 + i as Float * w;
+            let z0 = -1000.0 + j as Float * w;
+            let y0 = 0.0;
+            let x1 = x0 + w;
+            let y1 = rng().random_range(1. ..=101.);
+            let z1 = z0 + w;
+
+            boxes1.push(Arc::new(make_box(
+                Pos::new(x0, y0, z0),
+                Pos::new(x1, y1, z1),
+                ground.clone(),
+            )));
+        }
+    }
+
+    scene.add(Instance::new(boxes1));
+
+    let light = Arc::new(DiffuseLight::new_with_color(
+        Spectrum::from_rgb(7., 7., 7.),
+        scene.texture_store(),
+    ));
+    let light_source = Arc::new(Quad::new(
+        Pos::new(123., 554., 147.),
+        WorldVec(Vec3::new(300., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., 265.)),
+        light.clone(),
+    ));
+    scene.add_arc(light_source.clone());
+    scene.lights = ObjList::single(light_source);
+
+    let center1 = Pos::new(400., 400., 200.);
+    let center2 = center1 + Vec3::new(30., 0., 0.);
+    let sphere_material = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.7, 0.3, 0.1),
+        scene.texture_store(),
+    ));
+    scene.add(Sphere::new_moving(center1, center2, 50., sphere_material));
+
+    scene.add(Sphere::new(
+        Pos::new(260., 150., 45.),
+        50.,
+        Arc::new(Dielectric::new(1.5)),
+    ));
+    scene.add(Sphere::new(
+        Pos::new(0., 150., 145.),
+        50.,
+        Arc::new(Metal::new(Spectrum::from_rgb(0.8, 0.8, 0.9), 1.0)),
+    ));
+
+    let boundary = Sphere::new(
+        Pos::new(360., 150., 145.),
+        70.,
+        Arc::new(Dielectric::new(1.5)),
+    );
+    scene.add(boundary.clone());
+    let fog_sphere = ConvexConstantMedium::new_with_color(
+        Arc::new(boundary.clone()),
+        0.2,
+        Spectrum::from_rgb(0.2, 0.4, 0.9),
+        scene.texture_store(),
+    );
+    scene.add(fog_sphere);
+    let boundary = Arc::new(Sphere::new(
+        Pos::origin(),
+        5000.,
+        Arc::new(Dielectric::new(1.5)),
+    ));
+    let global_fog = ConvexConstantMedium::new_with_color(
+        boundary,
+        0.0001,
+        Spectrum::white(),
+        scene.texture_store(),
+    );
+    scene.add(global_fog);
+
+    let emat = Lambertian::new(ImageTexture::new(
+        PathBuf::from_str("earthmap.jpg")?,
+        scene.texture_store(),
+    )?);
+    scene.add(Sphere::new(
+        Pos::new(400., 200., 400.),
+        100.,
+        Arc::new(emat),
+    ));
+    let pertext = Arc::new(NoiseTexture::new(0.5, &mut rng()));
+    scene.add(Sphere::new(
+        Pos::new(220., 280., 300.),
+        80.,
+        Arc::new(Lambertian::new(pertext)),
+    ));
+
+    let mut boxes2: Vec<Arc<dyn Object>> = vec![];
+    let white = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.73, 0.73, 0.73),
+        scene.texture_store(),
+    ));
+    let r = 0. ..=165.;
+    let ns = 1000;
+    for _ in 0..ns {
+        let pos = Pos::new(
+            random_range(r.clone()),
+            random_range(r.clone()),
+            random_range(r.clone()),
+        );
+        boxes2.push(Arc::new(Sphere::new(pos, 10., white.clone())));
+    }
+    let boxes2 = Arc::new(Instance::new(boxes2));
+    let boxes2 = Arc::new(Rotate::new(Degree(15.), boxes2));
+    let boxes2 = Translate::new(WorldVec(Vec3::new(-100., 270., 395.)), boxes2);
+    scene.add(boxes2);
+    scene.finish();
+
+    let mut opts = CameraOpts::default();
+
+    opts.vfov = 40.;
+    opts.look_from = Pos::new(478., 278., -600.);
+    opts.look_at = Pos::new(278., 278., 0.);
+    opts.shutter_open = 0.8;
+    let camera = Camera::new(image_width, 1., opts);
+    Ok(camera.render(&scene, render_opts))
+}
+
+pub fn env_map() -> Res<Film> {
+    let mut scene = Scene::default();
+    let texture = ImageTexture::new(
+        PathBuf::from_str("images/stpeters_probe.hdr")?,
+        scene.texture_store(),
+    )?;
+    scene.env_map = Arc::new(EnvMap::new(texture));
+    let bsdf = Metal::new(Spectrum::white(), 0.);
+    let sphere = Sphere::new(Pos::new(0., 0., -2.), 1.0, Arc::new(bsdf));
+    scene.add(sphere);
+    scene.finish();
+    let camera = Camera::new(400, 1., CameraOpts::default());
+    Ok(camera.render(&scene, RenderOpts::new(100)))
+}
+
+fn cornell_metal() -> Film {
+    let mut scene = Scene::default();
+
+    let red = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.65, 0.05, 0.05),
+        scene.texture_store(),
+    ));
+    let white = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.73, 0.73, 0.73),
+        scene.texture_store(),
+    ));
+    let green = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.12, 0.45, 0.15),
+        scene.texture_store(),
+    ));
+    let light = Arc::new(DiffuseLight::new_with_color(
+        Spectrum::from_rgb(15., 15., 15.),
+        scene.texture_store(),
+    ));
+
+    scene.add(Quad::new(
+        Pos::new(555., 0., 0.),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        green,
+    ));
+    scene.add(Quad::new(
+        Pos::new(0., 0., 0.),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        red,
+    ));
+    let light = Quad::new(
+        Pos::new(343., 554., 332.),
+        WorldVec(Vec3::new(-130., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., -105.)),
+        light,
+    );
+    scene.add(light.clone());
+    scene.lights = ObjList::single(Arc::new(light));
+
+    let aluminium = Arc::new(Metal::new(Spectrum::from_rgb(0.8, 0.85, 0.88), 0.));
+
+    scene.add(Quad::new(
+        Pos::new(0., 0., 0.),
+        WorldVec(Vec3::new(555., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        white.clone(),
+    ));
+    scene.add(Quad::new(
+        Pos::new(555., 555., 555.),
+        WorldVec(Vec3::new(-555., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., -555.)),
+        white.clone(),
+    ));
+    scene.add(Quad::new(
+        Pos::new(0., 0., 555.),
+        WorldVec(Vec3::new(555., 0., 0.)),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        white.clone(),
+    ));
+    let box1 = Arc::new(make_box(
+        Pos::new(0., 0., 0.),
+        Pos::new(165., 330., 165.),
+        aluminium.clone(),
+    ));
+    let box1 = Arc::new(Rotate::new(Degree(15.), box1));
+    let box1 = Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1);
+    scene.add(box1);
+    let box2 = Arc::new(make_box(
+        Pos::new(0., 0., 0.),
+        Pos::new(165., 165., 165.),
+        white.clone(),
+    ));
+    let box2 = Arc::new(Rotate::new(Degree(-18.), box2));
+    let box2 = Translate::new(WorldVec(Vec3::new(130., 0., 65.)), box2);
+    scene.add(box2);
+    scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
+    scene.finish();
+
+    let mut opts = CameraOpts::default();
+    opts.vfov = 40.;
+    opts.look_from = Pos::new(278., 278., -800.);
+    opts.look_at = Pos::new(278., 278., 0.);
+    let camera = Camera::new(600, 1., opts);
+    camera.render(&scene, RenderOpts::new(1000))
+}
+
+fn cornell_sphere() -> Film {
+    let mut scene = Scene::default();
+
+    let red = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.65, 0.05, 0.05),
+        scene.texture_store(),
+    ));
+    let white = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.73, 0.73, 0.73),
+        scene.texture_store(),
+    ));
+    let green = Arc::new(Lambertian::new_with_color(
+        Spectrum::from_rgb(0.12, 0.45, 0.15),
+        scene.texture_store(),
+    ));
+    let light = Arc::new(DiffuseLight::new_with_color(
+        Spectrum::from_rgb(15., 15., 15.),
+        scene.texture_store(),
+    ));
+
+    scene.add(Quad::new(
+        Pos::new(555., 0., 0.),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        green,
+    ));
+    scene.add(Quad::new(
+        Pos::new(0., 0., 0.),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        red,
+    ));
+    let light = Quad::new(
+        Pos::new(343., 554., 332.),
+        WorldVec(Vec3::new(-130., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., -105.)),
+        light,
+    );
+    scene.add(light.clone());
+    let empty_material = Arc::new(Metal::new(Spectrum::black(), 1.));
+    let caustic = Arc::new(Quad::new(
+        Pos::new(343., 554., 332.),
+        WorldVec(Vec3::new(-130., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., -105.)),
+        empty_material,
+    ));
+    scene.lights = ObjList::new(vec![Arc::new(light), caustic]);
+
+    scene.add(Quad::new(
+        Pos::new(0., 0., 0.),
+        WorldVec(Vec3::new(555., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., 555.)),
+        white.clone(),
+    ));
+    scene.add(Quad::new(
+        Pos::new(555., 555., 555.),
+        WorldVec(Vec3::new(-555., 0., 0.)),
+        WorldVec(Vec3::new(0., 0., -555.)),
+        white.clone(),
+    ));
+    scene.add(Quad::new(
+        Pos::new(0., 0., 555.),
+        WorldVec(Vec3::new(555., 0., 0.)),
+        WorldVec(Vec3::new(0., 555., 0.)),
+        white.clone(),
+    ));
+    let box1 = Arc::new(make_box(
+        Pos::new(0., 0., 0.),
+        Pos::new(165., 330., 165.),
+        white.clone(),
+    ));
+    let box1 = Arc::new(Rotate::new(Degree(15.), box1));
+    let box1 = Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1);
+    scene.add(box1);
+
+    let glass = Arc::new(Dielectric::new(1.5));
+    let sphere = Sphere::new(Pos::new(190., 90., 190.), 90., glass);
+    scene.add(sphere);
+
+    scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
+    scene.finish();
+
+    let mut opts = CameraOpts::default();
+    opts.vfov = 40.;
+    opts.look_from = Pos::new(278., 278., -800.);
+    opts.look_at = Pos::new(278., 278., 0.);
+    let camera = Camera::new(600, 1., opts);
+    camera.render(&scene, RenderOpts::new(1000))
+}
+
+#[allow(unused)]
+enum Scenes {
+    SimpleSphere,
+    BouncingSpheres,
+    CheckeredSpheres,
+    Earth,
+    PerlinSpheres,
+    Quads,
+    SimpleLight,
+    CornellBox,
+    CornellSmoke,
+    NextWeek,
+    EnvMap,
+    CornellMetal,
+    CornellSphere,
+    Default,
+}
+
+pub fn main() -> Res<()> {
+    let path = Path::new("output.ppm");
+    let opt = Scenes::CheckeredSpheres;
+    let film = match opt {
+        Scenes::SimpleSphere => simple_spheres(),
+        Scenes::BouncingSpheres => bouncing_spheres(),
+        Scenes::CheckeredSpheres => checkered_spheres(),
+        Scenes::Earth => earth()?,
+        Scenes::PerlinSpheres => perlin_spheres(),
+        Scenes::Quads => quads(),
+        Scenes::SimpleLight => simple_light(),
+        Scenes::CornellBox => cornell_box(),
+        Scenes::CornellSmoke => cornell_smoke(),
+        Scenes::NextWeek => final_scene(
+            800,
+            RenderOpts {
+                samples_per_pixel: 2_000,
+                max_depth: 30,
+                min_rr_depth: 30,
+                rr_p: 1.0,
+                num_threads: None,
+            },
+        )?,
+        Scenes::EnvMap => env_map()?,
+        Scenes::CornellMetal => cornell_metal(),
+        Scenes::CornellSphere => cornell_sphere(),
+        Scenes::Default => final_scene(
+            400,
+            RenderOpts {
+                samples_per_pixel: 250,
+                max_depth: 4,
+                min_rr_depth: 4,
+                rr_p: 1.0,
+                num_threads: None,
+            },
+        )?,
+    };
+    write_ppm(&film, path)?;
+    Ok(())
+}

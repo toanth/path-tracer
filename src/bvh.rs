@@ -1,47 +1,62 @@
 use crate::bsdf::Bsdf;
-use crate::bvh::BVHNodeImpl::{Inner, Leaf};
 use crate::common::{Float, Interval, IntervalTrait};
-use crate::geo::{AABB, Axis, Pos, compare_mid};
+use crate::geo::AABB;
 use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::ray::Ray;
-use itertools::Itertools;
 use std::sync::Arc;
 
 // TODO: Store nodes in Vec/Slotmap?
 #[derive(Debug)]
-struct BVHNodeInner {
-    left: Box<BVHNode>,
-    right: Box<BVHNode>,
+struct BuildBVHNodeInner {
+    left: Box<BuildBVHNode>,
+    right: Box<BuildBVHNode>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 struct BVHNodeLeaf {
     start: u32,
     end: u32,
 }
 
 #[derive(Debug)]
-enum BVHNodeImpl {
+enum BuildBVHNodeImpl {
     Leaf(BVHNodeLeaf),
-    Inner(BVHNodeInner),
+    Inner(BuildBVHNodeInner),
+}
+
+#[derive(Debug)]
+struct BuildBVHNode {
+    bbox: AABB,
+    nested: BuildBVHNodeImpl,
+}
+
+#[derive(Debug)]
+struct FlattenedBVHInner {
+    right: u32,
+}
+
+#[derive(Debug)]
+enum FlattenedBVHNodeImpl {
+    Leaf(BVHNodeLeaf),
+    Inner(FlattenedBVHInner),
 }
 
 #[derive(Debug)]
 struct BVHNode {
     bbox: AABB,
-    nested: BVHNodeImpl,
+    nested: FlattenedBVHNodeImpl,
 }
 
 const _: () = assert!(size_of::<usize>() == size_of::<Box<BVHNode>>());
 const _: () = assert!(size_of::<AABB>() == 6 * size_of::<Float>());
-const _: () = assert!(size_of::<BVHNodeImpl>() == 2 * size_of::<usize>());
+const _: () = assert!(size_of::<BuildBVHNodeImpl>() == 2 * size_of::<usize>());
 const _: () = assert!(size_of::<usize>() * 2 + size_of::<AABB>() == size_of::<BVHNode>());
 
 const LEAF_SIZE: usize = 4;
 
-impl BVHNode {
-    pub fn new(objects: &mut [Arc<dyn Object>], offset: u32) -> Self {
+impl BuildBVHNode {
+    fn new(objects: &mut [Arc<dyn Object>], offset: u32) -> Self {
         debug_assert!(!objects.is_empty());
         if objects.len() <= LEAF_SIZE {
             let bbox = AABB::for_all(objects);
@@ -49,26 +64,27 @@ impl BVHNode {
                 start: offset,
                 end: objects.len() as u32 + offset,
             };
-            BVHNode {
+            BuildBVHNode {
                 bbox,
-                nested: Leaf(leaf),
+                nested: BuildBVHNodeImpl::Leaf(leaf),
             }
         } else {
             let mid = Self::partition(objects);
             let left = Self::new(&mut objects[..mid], offset);
             let right = Self::new(&mut objects[mid..], offset + mid as u32);
             let bbox = AABB::bounding(&left.bbox, &right.bbox);
-            let inner = BVHNodeInner {
+            let inner = BuildBVHNodeInner {
                 left: Box::new(left),
                 right: Box::new(right),
             };
-            BVHNode {
+            BuildBVHNode {
                 bbox,
-                nested: Inner(inner),
+                nested: BuildBVHNodeImpl::Inner(inner),
             }
         }
     }
 
+    /// Partitions according to the surface area heuristic (SAH)
     fn partition(objects: &mut [Arc<dyn Object>]) -> usize {
         let bbox = objects
             .iter()
@@ -143,26 +159,58 @@ impl BVHNode {
         // mid
     }
 
+    fn flatten(&self, arr: &mut Vec<BVHNode>) {
+        match &self.nested {
+            &BuildBVHNodeImpl::Leaf(leaf) => arr.push(BVHNode {
+                bbox: self.bbox,
+                nested: FlattenedBVHNodeImpl::Leaf(leaf),
+            }),
+            BuildBVHNodeImpl::Inner(inner) => {
+                let idx = arr.len();
+                let node = BVHNode {
+                    bbox: self.bbox,
+                    nested: FlattenedBVHNodeImpl::Inner(FlattenedBVHInner { right: 0 }),
+                };
+                arr.push(node);
+                inner.left.flatten(arr);
+                let right = arr.len() as u32;
+                match &mut arr[idx].nested {
+                    FlattenedBVHNodeImpl::Leaf(_) => unreachable!(),
+                    FlattenedBVHNodeImpl::Inner(inner) => {
+                        inner.right = right;
+                    }
+                }
+                inner.right.flatten(arr);
+            }
+        }
+    }
+}
+
+impl BVHNode {
     fn intersect<'a>(
-        &'a self,
         ray: &Ray,
         mut valid_t: Interval,
         objects: &'a [Arc<dyn Object>],
+        nodes: &'a [BVHNode],
+        idx: usize,
     ) -> Option<Intersection<'a>> {
-        if !self.bbox.hit(ray, valid_t) {
+        let this = &nodes[idx];
+        if !this.bbox.hit(ray, valid_t) {
             return None;
         }
-        match &self.nested {
-            Inner(inner) => {
-                if let Some(res) = inner.left.intersect(ray, valid_t.clone(), objects) {
+        match &this.nested {
+            FlattenedBVHNodeImpl::Inner(right) => {
+                let left = idx + 1;
+                if let Some(res) = Self::intersect(ray, valid_t.clone(), objects, nodes, left) {
                     debug_assert!(res.t <= valid_t.last);
                     valid_t.last = res.t;
-                    inner.right.intersect(ray, valid_t, objects).or(Some(res))
+                    Self::intersect(ray, valid_t, objects, nodes, right.right as usize)
+                        .or(Some(res))
                 } else {
-                    inner.right.intersect(ray, valid_t, objects)
+                    Self::intersect(ray, valid_t, objects, nodes, right.right as usize)
                 }
             }
-            Leaf(leaf) => {
+            FlattenedBVHNodeImpl::Leaf(leaf) => {
                 let mut res = None;
                 for obj in &objects[leaf.start as usize..leaf.end as usize] {
                     if let Some(isect) = obj.intersect(ray, valid_t.clone()) {
@@ -181,25 +229,34 @@ impl BVHNode {
 pub struct BVH {
     // Arc instead of Box to implement ObjList without unsafe
     objects: Vec<Arc<dyn Object>>,
-    root: BVHNode,
+    nodes: Vec<BVHNode>,
+    bbox: AABB,
 }
 
 impl BVH {
     pub fn new(mut objects: Vec<Arc<dyn Object>>) -> Self {
-        let root = BVHNode::new(&mut objects, 0);
+        let root = BuildBVHNode::new(&mut objects, 0);
         for o in &objects {
             debug_assert!(root.bbox.includes(o.bbox()));
         }
-        Self { objects, root }
+        let bbox = root.bbox;
+        let mut nodes = vec![];
+        root.flatten(&mut nodes);
+        Self {
+            objects,
+            nodes,
+            bbox,
+        }
     }
 
     pub fn empty() -> Self {
         Self {
             objects: Vec::new(),
-            root: BVHNode {
-                bbox: AABB::new(Pos::origin(), Pos::origin()),
-                nested: Leaf(BVHNodeLeaf { start: 0, end: 0 }),
-            },
+            nodes: vec![BVHNode {
+                bbox: AABB::invalid(),
+                nested: FlattenedBVHNodeImpl::Leaf(BVHNodeLeaf { start: 0, end: 0 }),
+            }],
+            bbox: AABB::invalid(),
         }
     }
 
@@ -219,12 +276,12 @@ impl BVH {
 
 impl Object for BVH {
     fn bbox(&self) -> &AABB {
-        &self.root.bbox
+        &self.bbox
     }
 
     fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
         // return self.dbg_intersect_slow(ray, valid_t);
-        self.root.intersect(ray, valid_t, &self.objects)
+        BVHNode::intersect(ray, valid_t, &self.objects, &self.nodes, 0)
     }
 
     fn bsdf(&self) -> &dyn Bsdf {

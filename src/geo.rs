@@ -208,15 +208,6 @@ pub struct AABB {
 }
 
 impl AABB {
-    pub fn zero_origin() -> Self {
-        Self {
-            intervals: [Interval {
-                start: 0.,
-                last: 0.,
-            }; 3],
-        }
-    }
-
     pub fn invalid() -> Self {
         Self {
             intervals: [Interval {
@@ -260,9 +251,7 @@ impl AABB {
     pub fn for_all(objects: &[Arc<dyn Object>]) -> Self {
         objects
             .iter()
-            .map(|o| *o.bbox())
-            .reduce(|a, b| AABB::bounding(&a, &b))
-            .unwrap_or(AABB::everything())
+            .fold(Self::invalid(), |b, o| Self::bounding(&b, o.bbox()))
     }
 
     pub fn everything() -> Self {
@@ -278,6 +267,13 @@ impl AABB {
         self.intervals[1].last = self.y().last.max(pos.y);
         self.intervals[2].start = self.z().start.min(pos.z);
         self.intervals[2].last = self.z().last.max(pos.z);
+        self
+    }
+
+    pub fn pad_to_min(mut self, min: Float) -> Self {
+        self.intervals[0] = self.intervals[0].pad_to_min(min);
+        self.intervals[1] = self.intervals[1].pad_to_min(min);
+        self.intervals[2] = self.intervals[2].pad_to_min(min);
         self
     }
 
@@ -368,7 +364,7 @@ impl AABB {
             ray_t.start = ray_t.start.max(t0.min(t1));
             ray_t.last = ray_t.last.min(t0.max(t1));
 
-            if ray_t.last <= ray_t.start {
+            if ray_t.last < ray_t.start {
                 return false;
             }
         }

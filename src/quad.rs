@@ -31,7 +31,7 @@ impl Quad {
         let diag1 = AABB::new(q, q + u.0 + v.0);
         let diag2 = AABB::new(q + u.0, q + v.0);
         let area = n.norm();
-        let bbox = AABB::bounding(&diag1, &diag2);
+        let bbox = AABB::bounding(&diag1, &diag2).pad_to_min(1e-4);
         Self {
             q,
             u,

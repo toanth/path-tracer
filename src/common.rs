@@ -43,9 +43,9 @@ impl IntervalTrait for Interval {
         x.clamp(self.start, self.last)
     }
 
-    fn pad_to_min(self, min: Float) -> Self {
+    fn pad_to_min(mut self, min: Float) -> Self {
         if self.size() < min {
-            self.expand(min);
+            self = self.expand(min);
         }
         self
     }

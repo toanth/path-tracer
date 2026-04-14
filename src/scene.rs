@@ -46,7 +46,7 @@ impl Scene {
         let env_map = EnvMap::uniform(Spectrum::black(), &mut store);
         let env_map = Arc::new(env_map);
         let light = ObjList::single(env_map.clone());
-        let bbox = AABB::new(Pos::origin(), Pos::origin());
+        let bbox = AABB::invalid();
         let scene = Self {
             objects: vec![],
             bvh: BVH::empty(),

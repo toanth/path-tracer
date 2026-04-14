@@ -6,7 +6,6 @@ use crate::object::Object;
 use crate::ray::Ray;
 use std::sync::Arc;
 
-// TODO: Store nodes in Vec/Slotmap?
 #[derive(Debug)]
 struct BuildBVHNodeInner {
     left: Box<BuildBVHNode>,
@@ -48,9 +47,8 @@ struct BVHNode {
     nested: FlattenedBVHNodeImpl,
 }
 
-const _: () = assert!(size_of::<usize>() == size_of::<Box<BVHNode>>());
 const _: () = assert!(size_of::<AABB>() == 6 * size_of::<Float>());
-const _: () = assert!(size_of::<BuildBVHNodeImpl>() == 2 * size_of::<usize>());
+const _: () = assert!(size_of::<FlattenedBVHNodeImpl>() == 3 * size_of::<u32>()); // TODO: Improve
 const _: () = assert!(size_of::<usize>() * 2 + size_of::<AABB>() == size_of::<BVHNode>());
 
 const LEAF_SIZE: usize = 4;
@@ -60,9 +58,10 @@ impl BuildBVHNode {
         debug_assert!(!objects.is_empty());
         if objects.len() <= LEAF_SIZE {
             let bbox = AABB::for_all(objects);
+            debug_assert!(bbox.volume() > 0., "{objects:?}");
             let leaf = BVHNodeLeaf {
                 start: offset,
-                end: objects.len() as u32 + offset,
+                end: offset + objects.len() as u32,
             };
             BuildBVHNode {
                 bbox,
@@ -73,6 +72,7 @@ impl BuildBVHNode {
             let left = Self::new(&mut objects[..mid], offset);
             let right = Self::new(&mut objects[mid..], offset + mid as u32);
             let bbox = AABB::bounding(&left.bbox, &right.bbox);
+            debug_assert!(objects.iter().all(|o| bbox.includes(o.bbox())));
             let inner = BuildBVHNodeInner {
                 left: Box::new(left),
                 right: Box::new(right),
@@ -169,7 +169,7 @@ impl BuildBVHNode {
                 let idx = arr.len();
                 let node = BVHNode {
                     bbox: self.bbox,
-                    nested: FlattenedBVHNodeImpl::Inner(FlattenedBVHInner { right: 0 }),
+                    nested: FlattenedBVHNodeImpl::Inner(FlattenedBVHInner { right: u32::MAX }),
                 };
                 arr.push(node);
                 inner.left.flatten(arr);
@@ -214,6 +214,12 @@ impl BVHNode {
                 let mut res = None;
                 for obj in &objects[leaf.start as usize..leaf.end as usize] {
                     if let Some(isect) = obj.intersect(ray, valid_t.clone()) {
+                        debug_assert!(
+                            obj.bbox().hit(ray, valid_t),
+                            "{0:?} {1}",
+                            obj.bbox(),
+                            isect.point
+                        );
                         debug_assert!(valid_t.last >= isect.t);
                         valid_t.last = isect.t;
                         res = Some(isect);
@@ -235,6 +241,7 @@ pub struct BVH {
 
 impl BVH {
     pub fn new(mut objects: Vec<Arc<dyn Object>>) -> Self {
+        assert!(objects.len() < u32::MAX as usize);
         let root = BuildBVHNode::new(&mut objects, 0);
         for o in &objects {
             debug_assert!(root.bbox.includes(o.bbox()));

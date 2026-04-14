@@ -85,6 +85,7 @@ impl BuildBVHNode {
     }
 
     /// Partitions according to the surface area heuristic (SAH)
+    // TODO: Doesn't seem to work too well
     fn partition(objects: &mut [Arc<dyn Object>]) -> usize {
         let bbox = objects
             .iter()

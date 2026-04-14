@@ -895,7 +895,7 @@ enum Scenes {
 
 pub fn main() -> Res<()> {
     let path = Path::new("output.ppm");
-    let opt = Scenes::NextWeek;
+    let opt = Scenes::Default;
     let film = match opt {
         Scenes::SimpleSphere => simple_spheres(),
         Scenes::BouncingSpheres => bouncing_spheres(),

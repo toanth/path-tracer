@@ -199,7 +199,7 @@ impl Camera {
                     let time = random::<Float>() * self.opts.shutter_open;
                     debug_assert!((0. ..=self.opts.shutter_open).contains(&time));
                     let ray = Ray::new(origin, dir, time);
-                    let sample = renderer.trace(&ray, 0, opts.rr_p, &mut rng);
+                    let sample = renderer.trace(ray, opts.rr_p, &mut rng);
                     filter.insert(
                         sample,
                         x,

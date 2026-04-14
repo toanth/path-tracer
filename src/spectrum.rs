@@ -6,7 +6,7 @@ use nalgebra::{Matrix3, SVector, Vector3};
 use rand::RngExt;
 use std::fmt::{Display, Formatter};
 use std::hash::Hash;
-use std::ops::{Deref, Div, Mul};
+use std::ops::{Deref, Div, DivAssign, Mul, MulAssign};
 use std::range::RangeInclusive;
 use std::sync::LazyLock;
 
@@ -288,11 +288,26 @@ impl<const N: usize> Mul<f64> for SpectrumWith<N> {
     }
 }
 
+impl<const N: usize, R> MulAssign<R> for SpectrumWith<N>
+where
+    SpectrumWith<N>: Mul<R, Output = SpectrumWith<N>>,
+{
+    fn mul_assign(&mut self, rhs: R) {
+        *self = *self * rhs;
+    }
+}
+
 impl<const N: usize> Div<WaveLenCnt> for SpectrumWith<N> {
     type Output = Self;
 
     fn div(self, rhs: WaveLenCnt) -> Self::Output {
         Self(self.0 / rhs)
+    }
+}
+
+impl<const N: usize> DivAssign<WaveLenCnt> for SpectrumWith<N> {
+    fn div_assign(&mut self, rhs: WaveLenCnt) {
+        self.0 /= rhs;
     }
 }
 

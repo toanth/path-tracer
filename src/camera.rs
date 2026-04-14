@@ -53,6 +53,10 @@ pub struct CameraOpts {
     pub look_at: Pos,
     pub vup: WorldDir,
     pub shutter_open: Float,
+    // downweight samples where the maximum component is above this threshold.
+    // Not physically correct because it loses energy (makes the image darker), but makes the image look better.
+    // Set to infinity to disable
+    pub firefly_threshold: Float,
 }
 
 impl Default for CameraOpts {
@@ -66,6 +70,7 @@ impl Default for CameraOpts {
             vfov: 90.0,
             vup: WorldDir::normalize(0., 1., 0.),
             shutter_open: 0.0,
+            firefly_threshold: 10.0,
         }
     }
 }
@@ -195,7 +200,14 @@ impl Camera {
                     debug_assert!((0. ..=self.opts.shutter_open).contains(&time));
                     let ray = Ray::new(origin, dir, time);
                     let sample = renderer.trace(&ray, 0, opts.rr_p, &mut rng);
-                    filter.insert(sample, x, y, tile.as_mut_slice(), len);
+                    filter.insert(
+                        sample,
+                        x,
+                        y,
+                        tile.as_mut_slice(),
+                        len,
+                        self.opts.firefly_threshold,
+                    );
                 }
             }
         }
@@ -206,7 +218,7 @@ impl Camera {
                 (chunks_rendered as Float * 100. / num_chunks as Float).round() as usize
             );
         }
-        film.lock().unwrap().insert(
+        film.lock().unwrap().insert_tile(
             start.x as isize - radius,
             start.y as isize - radius,
             tile,

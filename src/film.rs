@@ -27,7 +27,7 @@ impl Film {
         Self::new(width, height)
     }
 
-    pub fn insert(&mut self, x: isize, y: isize, tile: Tile, size: isize) {
+    pub fn insert_tile(&mut self, x: isize, y: isize, tile: Tile, size: isize) {
         assert_eq!(size * size, tile.len() as isize);
         assert!(x >= -size && x < self.width as isize + size);
         assert!(y >= -size && y < self.height as isize + size);

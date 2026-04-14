@@ -9,14 +9,21 @@ pub trait Filter: Debug + Send + Sync {
     }
     fn insert(
         &self,
-        sample: Spectrum,
+        mut sample: Spectrum,
         x: Float,
         y: Float,
         tile: &mut [(Spectrum, WaveLenCnt)],
         tile_len: usize,
+        firefly_threshold: Float,
     ) {
         debug_assert!(x >= 0. && x <= tile_len as Float);
         debug_assert!(y >= 0. && y <= tile_len as Float);
+        let mut w = 1.0;
+        let max = sample.0.max();
+        if max >= firefly_threshold as WaveLenCnt {
+            sample.0 /= max / firefly_threshold as WaveLenCnt;
+            w = firefly_threshold / max as Float;
+        }
 
         for px_y in
             (y - self.radius()).floor() as usize..tile_len.min((y + self.radius()).ceil() as usize)
@@ -26,7 +33,7 @@ pub trait Filter: Debug + Send + Sync {
             {
                 let (col, weight) = &mut tile[px_y * tile_len + px_x];
                 let diff = Vec2::new(px_y as Float + 0.5 - y, px_x as Float + 0.5 - x);
-                let w = self.eval(diff);
+                let w = w * self.eval(diff);
                 *col += sample * w;
                 *weight += w as WaveLenCnt;
             }

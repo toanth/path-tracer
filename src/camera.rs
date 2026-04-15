@@ -34,7 +34,7 @@ impl RenderOpts {
         Self {
             samples_per_pixel,
             max_depth: 50,
-            min_rr_depth: 2,
+            min_rr_depth: 1,
             num_threads: None,
         }
     }

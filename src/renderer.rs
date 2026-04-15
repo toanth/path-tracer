@@ -27,6 +27,7 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    // TODO: Path regularization?
     pub fn trace(&self, mut ray: Ray, rng: &mut RandEngine) -> Spectrum {
         let mut depth = 0;
         let mut beta = Spectrum::white();
@@ -46,7 +47,6 @@ impl<'a> Renderer<'a> {
             if depth >= self.max_depth {
                 break;
             }
-            depth += 1;
             if depth >= self.min_rr_depth {
                 let rr_p = (beta.0.max() as Float).clamp(0.01, 1.);
                 if rng.random_bool(rr_p) {
@@ -56,6 +56,7 @@ impl<'a> Renderer<'a> {
                     break;
                 }
             }
+            depth += 1;
             let Some(res) = isect.bsdf.scatter(&isect, rng) else {
                 break;
             };

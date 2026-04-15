@@ -26,7 +26,7 @@ mod sphere;
 mod texture;
 mod transform;
 
-use crate::bsdf::{Dielectric, DiffuseLight, Lambertian, Metal};
+use crate::bsdf::{Bsdf, Dielectric, DiffuseLight, Lambertian, Metal};
 use crate::camera::{Camera, CameraOpts, RenderOpts};
 use crate::common::{Degree, Float, Res, Vec3};
 use crate::export::write_ppm;
@@ -121,17 +121,17 @@ use spectrum::Spectrum;
 
 fn simple_spheres() -> Film {
     let mut scene = Scene::default();
-    let ground_material = Arc::new(Lambertian::new_with_color(
+    let ground_material = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.8, 0.8, 0.0),
         scene.texture_store(),
     ));
-    let center_material = Arc::new(Lambertian::new_with_color(
+    let center_material = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.1, 0.2, 0.5),
         scene.texture_store(),
     ));
-    let left_material = Arc::new(Dielectric::new(1.5));
-    let right_material = Arc::new(Metal::new(Spectrum::from_rgb(0.8, 0.6, 0.2), 1.));
-    let bubble_material = Arc::new(Dielectric::new(1. / 1.5));
+    let left_material = Bsdf::Dielectric(Dielectric::new(1.5));
+    let right_material = Bsdf::Metal(Metal::new(Spectrum::from_rgb(0.8, 0.6, 0.2), 1.));
+    let bubble_material = Bsdf::Dielectric(Dielectric::new(1. / 1.5));
     scene.add(Sphere::new(
         Pos::new(0., -100.5, -1.),
         100.,
@@ -162,7 +162,7 @@ fn bouncing_spheres() -> Film {
         0.32,
         scene.texture_store(),
     );
-    let ground_material = Arc::new(Lambertian::new(checker));
+    let ground_material = Bsdf::Lambertian(Lambertian::new(checker));
     scene.add(Sphere::new(
         Pos::new(0., -1000., 0.),
         1000.,
@@ -185,31 +185,31 @@ fn bouncing_spheres() -> Film {
                 let albedo = Spectrum::rand(&mut rng()) * Spectrum::rand(&mut rng());
                 let center2 = center + Vec3::new(0., random::<Float>() / 2., 0.);
                 let sphere_mat =
-                    Arc::new(Lambertian::new_with_color(albedo, scene.texture_store()));
+                    Bsdf::Lambertian(Lambertian::new_with_color(albedo, scene.texture_store()));
                 scene.add(Sphere::new_moving(center, center2, 0.2, sphere_mat));
                 // scene.add(Sphere::new(center, 0.2, sphere_mat));
             } else if choose_mat < 0.95 {
                 let albedo = Spectrum::rand(&mut rng());
                 let fuzz = random_range(0.5..1.);
-                let sphere_mat = Arc::new(Metal::new(albedo, fuzz));
+                let sphere_mat = Bsdf::Metal(Metal::new(albedo, fuzz));
                 scene.add(Sphere::new(center, 0.2, sphere_mat));
             } else {
-                let sphere_mat = Arc::new(Dielectric::new(1.5));
+                let sphere_mat = Bsdf::Dielectric(Dielectric::new(1.5));
                 scene.add(Sphere::new(center, 0.2, sphere_mat));
             };
         }
     }
 
-    let material1 = Arc::new(Dielectric::new(1.5));
+    let material1 = Bsdf::Dielectric(Dielectric::new(1.5));
     scene.add(Sphere::new(Pos::new(0., 1., 0.), 1.0, material1));
 
-    let material2 = Arc::new(Lambertian::new_with_color(
+    let material2 = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.4, 0.2, 0.1),
         scene.texture_store(),
     ));
     scene.add(Sphere::new(Pos::new(-4., 1., 0.), 1., material2));
 
-    let material3 = Arc::new(Metal::new(Spectrum::from_rgb(0.7, 0.6, 0.5), 0.0));
+    let material3 = Bsdf::Metal(Metal::new(Spectrum::from_rgb(0.7, 0.6, 0.5), 0.0));
     scene.add(Sphere::new(Pos::new(4., 1., 0.), 1., material3));
 
     scene.finish();
@@ -228,7 +228,7 @@ fn bouncing_spheres() -> Film {
 
 fn checkered_spheres() -> Film {
     let mut scene = Scene::default();
-    let checker = Arc::new(Lambertian::new(CheckerTexture::new_for_colors(
+    let checker = Bsdf::Lambertian(Lambertian::new(CheckerTexture::new_for_colors(
         Spectrum::from_rgb(0.2, 0.3, 0.1),
         Spectrum::from_rgb(0.9, 0.9, 0.9),
         0.32,
@@ -253,7 +253,7 @@ fn earth() -> Res<Film> {
         PathBuf::from_str("images/earthmap.jpg")?,
         scene.texture_store(),
     )?;
-    let earth = Arc::new(Lambertian::new(earth));
+    let earth = Bsdf::Lambertian(Lambertian::new(earth));
     let globe = Sphere::new(Pos::origin(), 2., earth);
     scene.add(globe);
     scene.finish();
@@ -268,7 +268,7 @@ fn earth() -> Res<Film> {
 fn perlin_spheres() -> Film {
     let mut scene = Scene::default();
     let perlin = Arc::new(NoiseTexture::new(4., &mut rng()));
-    let perlin = Arc::new(Lambertian::new(perlin));
+    let perlin = Bsdf::Lambertian(Lambertian::new(perlin));
     scene.add(Sphere::new(Pos::new(0., -1000., 0.), 1000., perlin.clone()));
     scene.add(Sphere::new(Pos::new(0., 2., 0.), 2., perlin));
     scene.finish();
@@ -282,23 +282,23 @@ fn perlin_spheres() -> Film {
 
 fn quads() -> Film {
     let mut scene = Scene::default();
-    let left_red = Arc::new(Lambertian::new_with_color(
+    let left_red = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(1., 0.2, 0.2),
         scene.texture_store(),
     ));
-    let back_green = Arc::new(Lambertian::new_with_color(
+    let back_green = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.2, 1., 0.2),
         scene.texture_store(),
     ));
-    let right_blue = Arc::new(Lambertian::new_with_color(
+    let right_blue = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.2, 0.2, 1.0),
         scene.texture_store(),
     ));
-    let upper_orange = Arc::new(Lambertian::new_with_color(
+    let upper_orange = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(1., 0.5, 0.),
         scene.texture_store(),
     ));
-    let lower_teal = Arc::new(Lambertian::new_with_color(
+    let lower_teal = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.2, 0.8, 0.8),
         scene.texture_store(),
     ));
@@ -345,7 +345,7 @@ fn quads() -> Film {
 fn simple_light() -> Film {
     let mut scene = Scene::default();
     let pertext = Arc::new(NoiseTexture::new(4., &mut rng()));
-    let pertext = Arc::new(Lambertian::new(pertext));
+    let pertext = Bsdf::Lambertian(Lambertian::new(pertext));
     scene.add(Sphere::new(
         Pos::new(0., -1000., 0.),
         1000.,
@@ -353,7 +353,7 @@ fn simple_light() -> Film {
     ));
     scene.add(Sphere::new(Pos::new(0., 2., 0.), 2., pertext));
 
-    let difflight = Arc::new(DiffuseLight::new_with_color(
+    let difflight = Bsdf::DiffuseLight(DiffuseLight::new_with_color(
         Spectrum::from_rgb(4., 4., 4.),
         scene.texture_store(),
     ));
@@ -377,19 +377,19 @@ fn simple_light() -> Film {
 fn cornell_box() -> Film {
     let mut scene = Scene::default();
 
-    let red = Arc::new(Lambertian::new_with_color(
+    let red = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.65, 0.05, 0.05),
         scene.texture_store(),
     ));
-    let white = Arc::new(Lambertian::new_with_color(
+    let white = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.73, 0.73, 0.73),
         scene.texture_store(),
     ));
-    let green = Arc::new(Lambertian::new_with_color(
+    let green = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.12, 0.45, 0.15),
         scene.texture_store(),
     ));
-    let light = Arc::new(DiffuseLight::new_with_color(
+    let light = Bsdf::DiffuseLight(DiffuseLight::new_with_color(
         Spectrum::from_rgb(15., 15., 15.),
         scene.texture_store(),
     ));
@@ -462,19 +462,19 @@ fn cornell_box() -> Film {
 fn cornell_smoke() -> Film {
     let mut scene = Scene::default();
 
-    let red = Arc::new(Lambertian::new_with_color(
+    let red = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.65, 0.05, 0.05),
         scene.texture_store(),
     ));
-    let white = Arc::new(Lambertian::new_with_color(
+    let white = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.73, 0.73, 0.73),
         scene.texture_store(),
     ));
-    let green = Arc::new(Lambertian::new_with_color(
+    let green = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.12, 0.45, 0.15),
         scene.texture_store(),
     ));
-    let light = Arc::new(DiffuseLight::new_with_color(
+    let light = Bsdf::DiffuseLight(DiffuseLight::new_with_color(
         Spectrum::from_rgb(15., 15., 15.),
         scene.texture_store(),
     ));
@@ -550,7 +550,7 @@ fn cornell_smoke() -> Film {
 
 fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
     let mut scene = Scene::new_with_black_env();
-    let ground = Arc::new(Lambertian::new_with_color(
+    let ground = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.48, 0.83, 0.53),
         scene.texture_store(),
     ));
@@ -577,7 +577,7 @@ fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
 
     scene.add(Instance::new(boxes1));
 
-    let light = Arc::new(DiffuseLight::new_with_color(
+    let light = Bsdf::DiffuseLight(DiffuseLight::new_with_color(
         Spectrum::from_rgb(7., 7., 7.),
         scene.texture_store(),
     ));
@@ -592,7 +592,7 @@ fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
 
     let center1 = Pos::new(400., 400., 200.);
     let center2 = center1 + Vec3::new(30., 0., 0.);
-    let sphere_material = Arc::new(Lambertian::new_with_color(
+    let sphere_material = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.7, 0.3, 0.1),
         scene.texture_store(),
     ));
@@ -601,18 +601,18 @@ fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
     scene.add(Sphere::new(
         Pos::new(260., 150., 45.),
         50.,
-        Arc::new(Dielectric::new(1.5)),
+        Bsdf::Dielectric(Dielectric::new(1.5)),
     ));
     scene.add(Sphere::new(
         Pos::new(0., 150., 145.),
         50.,
-        Arc::new(Metal::new(Spectrum::from_rgb(0.8, 0.8, 0.9), 1.0)),
+        Bsdf::Metal(Metal::new(Spectrum::from_rgb(0.8, 0.8, 0.9), 1.0)),
     ));
 
     let boundary = Sphere::new(
         Pos::new(360., 150., 145.),
         70.,
-        Arc::new(Dielectric::new(1.5)),
+        Bsdf::Dielectric(Dielectric::new(1.5)),
     );
     scene.add(boundary.clone());
     let fog_sphere = ConvexConstantMedium::new_with_color(
@@ -625,7 +625,7 @@ fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
     let boundary = Arc::new(Sphere::new(
         Pos::origin(),
         5000.,
-        Arc::new(Dielectric::new(1.5)),
+        Bsdf::Dielectric(Dielectric::new(1.5)),
     ));
     let global_fog = ConvexConstantMedium::new_with_color(
         boundary,
@@ -635,24 +635,20 @@ fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
     );
     scene.add(global_fog);
 
-    let emat = Lambertian::new(ImageTexture::new(
+    let emat = Bsdf::Lambertian(Lambertian::new(ImageTexture::new(
         PathBuf::from_str("images/earthmap.jpg")?,
         scene.texture_store(),
-    )?);
-    scene.add(Sphere::new(
-        Pos::new(400., 200., 400.),
-        100.,
-        Arc::new(emat),
-    ));
+    )?));
+    scene.add(Sphere::new(Pos::new(400., 200., 400.), 100., emat));
     let pertext = Arc::new(NoiseTexture::new(0.5, &mut rng()));
     scene.add(Sphere::new(
         Pos::new(220., 280., 300.),
         80.,
-        Arc::new(Lambertian::new(pertext)),
+        Bsdf::Lambertian(Lambertian::new(pertext)),
     ));
 
     let mut boxes2: Vec<Arc<dyn Object>> = vec![];
-    let white = Arc::new(Lambertian::new_with_color(
+    let white = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.73, 0.73, 0.73),
         scene.texture_store(),
     ));
@@ -689,8 +685,8 @@ pub fn env_map() -> Res<Film> {
         scene.texture_store(),
     )?;
     scene.env_map = Arc::new(EnvMap::new(texture));
-    let bsdf = Metal::new(Spectrum::white(), 0.);
-    let sphere = Sphere::new(Pos::new(0., 0., -2.), 1.0, Arc::new(bsdf));
+    let bsdf = Bsdf::Metal(Metal::new(Spectrum::white(), 0.));
+    let sphere = Sphere::new(Pos::new(0., 0., -2.), 1.0, bsdf);
     scene.add(sphere);
     scene.finish();
     let camera = Camera::new(400, 1., CameraOpts::default());
@@ -700,19 +696,19 @@ pub fn env_map() -> Res<Film> {
 fn cornell_metal() -> Film {
     let mut scene = Scene::default();
 
-    let red = Arc::new(Lambertian::new_with_color(
+    let red = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.65, 0.05, 0.05),
         scene.texture_store(),
     ));
-    let white = Arc::new(Lambertian::new_with_color(
+    let white = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.73, 0.73, 0.73),
         scene.texture_store(),
     ));
-    let green = Arc::new(Lambertian::new_with_color(
+    let green = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.12, 0.45, 0.15),
         scene.texture_store(),
     ));
-    let light = Arc::new(DiffuseLight::new_with_color(
+    let light = Bsdf::DiffuseLight(DiffuseLight::new_with_color(
         Spectrum::from_rgb(15., 15., 15.),
         scene.texture_store(),
     ));
@@ -738,7 +734,7 @@ fn cornell_metal() -> Film {
     scene.add(light.clone());
     scene.lights = ObjList::single(Arc::new(light));
 
-    let aluminium = Arc::new(Metal::new(Spectrum::from_rgb(0.8, 0.85, 0.88), 0.));
+    let aluminium = Bsdf::Metal(Metal::new(Spectrum::from_rgb(0.8, 0.85, 0.88), 0.));
 
     scene.add(Quad::new(
         Pos::new(0., 0., 0.),
@@ -788,19 +784,19 @@ fn cornell_metal() -> Film {
 fn cornell_sphere() -> Film {
     let mut scene = Scene::default();
 
-    let red = Arc::new(Lambertian::new_with_color(
+    let red = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.65, 0.05, 0.05),
         scene.texture_store(),
     ));
-    let white = Arc::new(Lambertian::new_with_color(
+    let white = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.73, 0.73, 0.73),
         scene.texture_store(),
     ));
-    let green = Arc::new(Lambertian::new_with_color(
+    let green = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.12, 0.45, 0.15),
         scene.texture_store(),
     ));
-    let light = Arc::new(DiffuseLight::new_with_color(
+    let light = Bsdf::DiffuseLight(DiffuseLight::new_with_color(
         Spectrum::from_rgb(15., 15., 15.),
         scene.texture_store(),
     ));
@@ -824,7 +820,7 @@ fn cornell_sphere() -> Film {
         light,
     );
     scene.add(light.clone());
-    let empty_material = Arc::new(Metal::new(Spectrum::black(), 1.));
+    let empty_material = Bsdf::Metal(Metal::new(Spectrum::black(), 1.));
     let caustic = Arc::new(Quad::new(
         Pos::new(343., 554., 332.),
         WorldVec(Vec3::new(-130., 0., 0.)),
@@ -860,7 +856,7 @@ fn cornell_sphere() -> Film {
     let box1 = Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1);
     scene.add(box1);
 
-    let glass = Arc::new(Dielectric::new(1.5));
+    let glass = Bsdf::Dielectric(Dielectric::new(1.5));
     let sphere = Sphere::new(Pos::new(190., 90., 190.), 90., glass);
     scene.add(sphere);
 
@@ -895,7 +891,7 @@ enum Scenes {
 
 pub fn main() -> Res<()> {
     let path = Path::new("output.ppm");
-    let opt = Scenes::NextWeek;
+    let opt = Scenes::Default;
     let film = match opt {
         Scenes::SimpleSphere => simple_spheres(),
         Scenes::BouncingSpheres => bouncing_spheres(),

@@ -210,10 +210,7 @@ pub struct AABB {
 impl AABB {
     pub fn invalid() -> Self {
         Self {
-            intervals: [Interval {
-                start: Float::INFINITY,
-                last: -Float::INFINITY,
-            }; 3],
+            intervals: [EMPTY; 3],
         }
     }
 

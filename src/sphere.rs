@@ -7,18 +7,17 @@ use crate::rand::{RandEngine, random_to_sphere};
 use crate::ray::{Ray, UnnormalizedRay};
 use nalgebra::Unit;
 use std::f64::consts::PI;
-use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct Sphere {
     pub mid: UnnormalizedRay,
     pub radius: f64,
-    pub bsdf: Arc<dyn Bsdf>,
+    pub bsdf: Bsdf,
     bbox: AABB,
 }
 
 impl Sphere {
-    pub fn new(mid: Pos, radius: f64, bsdf: Arc<dyn Bsdf>) -> Self {
+    pub fn new(mid: Pos, radius: f64, bsdf: Bsdf) -> Self {
         debug_assert!(radius > 0.0);
         let rvec = Vec3::new(radius, radius, radius);
         let bbox = AABB::new(mid - rvec, mid + rvec);
@@ -34,7 +33,7 @@ impl Sphere {
         }
     }
 
-    pub fn new_moving(mid1: Pos, mid2: Pos, radius: f64, bsdf: Arc<dyn Bsdf>) -> Self {
+    pub fn new_moving(mid1: Pos, mid2: Pos, radius: f64, bsdf: Bsdf) -> Self {
         debug_assert!(radius > 0.0);
         let rvec = Vec3::new(radius, radius, radius);
         let bbox1 = AABB::new(mid1 - rvec, mid1 + rvec);
@@ -96,13 +95,9 @@ impl Object for Sphere {
             point,
             Normal(Unit::new_unchecked(normal)),
             self.uv(WorldDir::unchecked(normal)),
-            self.bsdf(),
+            &self.bsdf,
         );
         Some(isect)
-    }
-
-    fn bsdf(&self) -> &dyn Bsdf {
-        self.bsdf.as_ref()
     }
 
     fn pdf_value(&self, ray: &Ray) -> Float {

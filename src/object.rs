@@ -16,8 +16,6 @@ pub trait Object: Debug + Send + Sync {
 
     fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>>;
 
-    fn bsdf(&self) -> &dyn Bsdf;
-
     fn pdf_value(&self, _ray: &Ray) -> Float {
         0.
     }
@@ -29,13 +27,13 @@ pub trait Object: Debug + Send + Sync {
 
 #[derive(Debug, Clone)]
 pub struct EnvMap {
-    bsdf: DiffuseLight,
+    bsdf: Bsdf, // currently always diffuse light
     bbox: AABB,
 }
 
 impl EnvMap {
     pub fn new(texture: Arc<dyn Texture>) -> Self {
-        let bsdf = DiffuseLight::new(texture);
+        let bsdf = Bsdf::DiffuseLight(DiffuseLight::new(texture));
         let bbox = AABB::everything();
         Self { bsdf, bbox }
     }
@@ -66,12 +64,8 @@ impl Object for EnvMap {
             p,
             Normal::from_vec(-p.coords),
             uv,
-            self.bsdf(),
+            &self.bsdf,
         ))
-    }
-
-    fn bsdf(&self) -> &dyn Bsdf {
-        &self.bsdf
     }
 
     fn pdf_value(&self, _ray: &Ray) -> Float {
@@ -113,10 +107,6 @@ impl Object for Translate {
             isect.point += self.offset.0;
         }
         res
-    }
-
-    fn bsdf(&self) -> &dyn Bsdf {
-        self.object.bsdf()
     }
 }
 
@@ -204,10 +194,6 @@ impl Object for Rotate /*<AXIS>*/ {
         }
         res
     }
-
-    fn bsdf(&self) -> &dyn Bsdf {
-        self.object.bsdf()
-    }
 }
 
 #[derive(Debug)]
@@ -242,10 +228,6 @@ impl Object for ObjList {
             }
         }
         res
-    }
-
-    fn bsdf(&self) -> &dyn Bsdf {
-        todo!()
     }
 
     fn pdf_value(&self, ray: &Ray) -> Float {

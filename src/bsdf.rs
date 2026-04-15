@@ -21,13 +21,44 @@ pub struct ScatterRes {
     pub scatter: ScatterType,
 }
 
-pub trait Bsdf: Debug + Send + Sync {
-    // fn eval(&self, wi: RelDir, wo: RelDir, col: WColor) -> WColor;
-    // fn sample(&self, wi: RelDir, rng: &mut RandEngine) -> RelDir;
-    // fn pdf(&self, wi: RelDir, wo: RelDir) -> Float;
+#[derive(Debug, Clone)]
+pub enum Bsdf {
+    Dielectric(Dielectric),
+    DiffuseLight(DiffuseLight),
+    Isotropic(Isotropic),
+    Lambertian(Lambertian),
+    Metal(Metal),
+}
 
-    // fn get_pdf(&self) -> &dyn Pdf;
+impl Bsdf {
+    pub fn emission(&self, isect: &Intersection) -> Spectrum {
+        match self {
+            Bsdf::DiffuseLight(l) => l.emission(isect),
+            _ => Spectrum::black(),
+        }
+    }
 
+    pub fn pdf(&self, r_in: &Ray, isect: &Intersection, r_out: &Ray) -> Float {
+        match self {
+            Bsdf::Dielectric(bsdf) => bsdf.pdf(r_in, isect, r_out),
+            Bsdf::DiffuseLight(bsdf) => bsdf.pdf(r_in, isect, r_out),
+            Bsdf::Isotropic(bsdf) => bsdf.pdf(r_in, isect, r_out),
+            Bsdf::Lambertian(bsdf) => bsdf.pdf(r_in, isect, r_out),
+            Bsdf::Metal(bsdf) => bsdf.pdf(r_in, isect, r_out),
+        }
+    }
+
+    pub fn scatter(&self, isect: &Intersection, rng: &mut RandEngine) -> Option<ScatterRes> {
+        match self {
+            Bsdf::Dielectric(bsdf) => bsdf.scatter(isect, rng),
+            Bsdf::DiffuseLight(bsdf) => bsdf.scatter(isect, rng),
+            Bsdf::Isotropic(bsdf) => bsdf.scatter(isect, rng),
+            Bsdf::Lambertian(bsdf) => bsdf.scatter(isect, rng),
+            Bsdf::Metal(bsdf) => bsdf.scatter(isect, rng),
+        }
+    }
+}
+trait BsdfTrait: Debug + Send + Sync {
     fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
         0.
     }
@@ -54,22 +85,14 @@ impl Lambertian {
     }
 }
 
-impl Bsdf for Lambertian {
+impl BsdfTrait for Lambertian {
     fn pdf(&self, _r_in: &Ray, isect: &Intersection, r_out: &Ray) -> Float {
         let cos_theta = r_out.d.dot(&isect.normal);
         if cos_theta < 0. { 0. } else { cos_theta / PI }
     }
 
     fn scatter(&self, isect: &Intersection, _rng: &mut RandEngine) -> Option<ScatterRes> {
-        // let onb = ONB::new(isect.normal);
-        // let out_dir = onb.transform(random_cosine_direction(rng).vec());
-        // let ray = Ray {
-        //     origin: isect.point,
-        //     dir: WorldDir::from_vec(out_dir),
-        //     time: isect.ray.time,
-        // };
         let attenuation = self.texture.value(isect.uv, &isect.point);
-        // let pdf = onb.w().dot(&out_dir) * FRAC_1_PI;
         Some(ScatterRes {
             attenuation,
             scatter: ScatterType::Diffuse(SurfacePdf::Cosine(CosinePdf::new(isect.normal))),
@@ -92,7 +115,7 @@ impl Metal {
     }
 }
 
-impl Bsdf for Metal {
+impl BsdfTrait for Metal {
     fn scatter(&self, isect: &Intersection, rng: &mut RandEngine) -> Option<ScatterRes> {
         let reflected = isect.ray.d.reflect(isect.normal);
         let reflected = reflected.vec() + self.fuzz * rand_dir(rng).vec();
@@ -118,7 +141,7 @@ impl Dielectric {
     }
 }
 
-impl Bsdf for Dielectric {
+impl BsdfTrait for Dielectric {
     fn scatter(&self, isect: &Intersection, rng: &mut RandEngine) -> Option<ScatterRes> {
         let attenuation = Spectrum::from_rgb(1., 1., 1.);
         let ri = if isect.front_face {
@@ -170,7 +193,7 @@ impl Isotropic {
     }
 }
 
-impl Bsdf for Isotropic {
+impl BsdfTrait for Isotropic {
     fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
         FRAC_1_PI / 4.
     }
@@ -201,7 +224,7 @@ impl DiffuseLight {
     }
 }
 
-impl Bsdf for DiffuseLight {
+impl BsdfTrait for DiffuseLight {
     fn emission(&self, isect: &Intersection) -> Spectrum {
         if !isect.front_face {
             Spectrum::black()

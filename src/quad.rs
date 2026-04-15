@@ -19,11 +19,11 @@ pub struct Quad {
     d: Float,
     bbox: AABB,
     area: Float,
-    bsdf: Arc<dyn Bsdf>,
+    bsdf: Bsdf,
 }
 
 impl Quad {
-    pub fn new(q: Pos, u: WorldVec, v: WorldVec, bsdf: Arc<dyn Bsdf>) -> Self {
+    pub fn new(q: Pos, u: WorldVec, v: WorldVec, bsdf: Bsdf) -> Self {
         let n = u.cross(&v);
         let normal = Normal::from_vec(n);
         let d = q.coords.dot(&normal);
@@ -79,12 +79,8 @@ impl Object for Quad {
             point,
             self.normal,
             uv,
-            self.bsdf(),
+            &self.bsdf,
         ))
-    }
-
-    fn bsdf(&self) -> &dyn Bsdf {
-        self.bsdf.as_ref()
     }
 
     fn pdf_value(&self, ray: &Ray) -> Float {
@@ -102,7 +98,7 @@ impl Object for Quad {
     }
 }
 
-pub fn make_box(a: Pos, b: Pos, bsdf: Arc<dyn Bsdf>) -> Instance {
+pub fn make_box(a: Pos, b: Pos, bsdf: Bsdf) -> Instance {
     let mut sides: Vec<Arc<dyn Object>> = vec![];
     let bbox = AABB::new(a, b);
     let min = bbox.min();

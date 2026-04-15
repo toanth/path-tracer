@@ -1,4 +1,3 @@
-use crate::bsdf::Bsdf;
 use crate::bvh::BVH;
 use crate::common::Interval;
 use crate::geo::AABB;
@@ -27,9 +26,5 @@ impl Object for Instance {
 
     fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
         self.bvh.intersect(ray, valid_t)
-    }
-
-    fn bsdf(&self) -> &dyn Bsdf {
-        todo!()
     }
 }

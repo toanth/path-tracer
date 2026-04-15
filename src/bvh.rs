@@ -1,4 +1,3 @@
-use crate::bsdf::Bsdf;
 use crate::common::{Float, Interval, IntervalTrait};
 use crate::geo::AABB;
 use crate::intersection::Intersection;
@@ -114,7 +113,6 @@ impl BuildBVHNode {
         for (i, o) in objects.iter().enumerate() {
             let b =
                 (bbox.axis(axis).rel_t(o.bbox().axis(axis).mid()) * NUM_BUCKETS as Float) as usize;
-            debug_assert!(b >= 0 && b <= NUM_BUCKETS, "{b}");
             let b = b.min(NUM_BUCKETS - 1);
             buckets[b].count += 1;
             buckets[b].bbox = AABB::bounding(&buckets[b].bbox, o.bbox());
@@ -290,9 +288,5 @@ impl Object for BVH {
     fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
         // return self.dbg_intersect_slow(ray, valid_t);
         BVHNode::intersect(ray, valid_t, &self.objects, &self.nodes, 0)
-    }
-
-    fn bsdf(&self) -> &dyn Bsdf {
-        todo!()
     }
 }

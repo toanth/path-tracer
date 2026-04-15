@@ -1,6 +1,5 @@
 use crate::common::Float;
 use crate::geo::{Pos, WorldDir, WorldVec};
-use std::cell::Cell;
 
 #[derive(Debug, Clone)]
 pub struct Ray {

@@ -10,19 +10,12 @@ pub struct Intersection<'a> {
     pub point: Pos,
     pub normal: Normal,
     pub front_face: bool,
-    pub bsdf: &'a dyn Bsdf,
+    pub bsdf: &'a Bsdf,
     pub uv: Uv,
 }
 
 impl<'a> Intersection<'a> {
-    pub fn new(
-        ray: Ray,
-        t: Float,
-        point: Pos,
-        mut normal: Normal,
-        uv: Uv,
-        bsdf: &'a dyn Bsdf,
-    ) -> Self {
+    pub fn new(ray: Ray, t: Float, point: Pos, mut normal: Normal, uv: Uv, bsdf: &'a Bsdf) -> Self {
         let front_face = ray.d.dot(&normal) <= 0.;
         if !front_face {
             normal = -normal;

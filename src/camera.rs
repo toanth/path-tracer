@@ -19,15 +19,13 @@ use std::time::Instant;
 
 #[derive(Debug, Copy, Clone)]
 pub struct RenderOpts {
-    /// the number of samples per pixel; samples are stratified across the pixel
+    /// The number of samples per pixel; samples are stratified across the pixel
     pub samples_per_pixel: usize,
-    /// hard limit, return black when reached
+    /// Hard limit, return black when reached
     pub max_depth: usize,
-    /// start doing russian roulette at this depth
+    /// Start doing russian roulette at this depth
     pub min_rr_depth: usize,
-    /// probability of surviving russian roulette
-    pub rr_p: Float,
-    /// number of threads, or `None` to autodetect
+    /// Number of threads, or `None` to autodetect
     pub num_threads: Option<usize>,
 }
 
@@ -36,8 +34,7 @@ impl RenderOpts {
         Self {
             samples_per_pixel,
             max_depth: 50,
-            min_rr_depth: 4,
-            rr_p: 0.9,
+            min_rr_depth: 2,
             num_threads: None,
         }
     }
@@ -53,9 +50,9 @@ pub struct CameraOpts {
     pub look_at: Pos,
     pub vup: WorldDir,
     pub shutter_open: Float,
-    // downweight samples where the maximum component is above this threshold.
-    // Not physically correct because it loses energy (makes the image darker), but makes the image look better.
-    // Set to infinity to disable
+    /// Downweight samples where the maximum component is above this threshold.
+    /// Not physically correct because it loses energy (the image gets darker), but makes the image look better.
+    /// Set to infinity to disable
     pub firefly_threshold: Float,
 }
 
@@ -199,7 +196,7 @@ impl Camera {
                     let time = random::<Float>() * self.opts.shutter_open;
                     debug_assert!((0. ..=self.opts.shutter_open).contains(&time));
                     let ray = Ray::new(origin, dir, time);
-                    let sample = renderer.trace(ray, opts.rr_p, &mut rng);
+                    let sample = renderer.trace(ray, &mut rng);
                     filter.insert(
                         sample,
                         x,

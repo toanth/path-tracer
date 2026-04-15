@@ -27,7 +27,7 @@ impl<'a> Renderer<'a> {
         }
     }
 
-    pub fn trace(&self, mut ray: Ray, rr_p: Float, rng: &mut RandEngine) -> Spectrum {
+    pub fn trace(&self, mut ray: Ray, rng: &mut RandEngine) -> Spectrum {
         let mut depth = 0;
         let mut beta = Spectrum::white();
         let mut res = Spectrum::black();
@@ -48,6 +48,7 @@ impl<'a> Renderer<'a> {
             }
             depth += 1;
             if depth >= self.min_rr_depth {
+                let rr_p = (beta.0.max() as Float).clamp(0.01, 1.);
                 if rng.random_bool(rr_p) {
                     beta *= 1. / rr_p;
                 } else {

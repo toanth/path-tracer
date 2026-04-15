@@ -895,7 +895,7 @@ enum Scenes {
 
 pub fn main() -> Res<()> {
     let path = Path::new("output.ppm");
-    let opt = Scenes::Default;
+    let opt = Scenes::NextWeek;
     let film = match opt {
         Scenes::SimpleSphere => simple_spheres(),
         Scenes::BouncingSpheres => bouncing_spheres(),
@@ -912,7 +912,6 @@ pub fn main() -> Res<()> {
                 samples_per_pixel: 2_000,
                 max_depth: 30,
                 min_rr_depth: 30,
-                rr_p: 1.0,
                 num_threads: None,
             },
         )?,
@@ -925,7 +924,6 @@ pub fn main() -> Res<()> {
                 samples_per_pixel: 250,
                 max_depth: 4,
                 min_rr_depth: 4,
-                rr_p: 1.0,
                 num_threads: None,
             },
         )?,

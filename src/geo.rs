@@ -350,13 +350,11 @@ impl AABB {
 
     pub fn hit(&self, ray: &Ray, mut ray_t: Interval) -> bool {
         let origin = ray.o;
-        let dir = ray.d;
         for i in 0..3 {
             let interval = self.intervals[i];
-            let adinv = 1. / dir.0[i]; // TODO: Try precalculating this and storing it in the ray
 
-            let t0 = (interval.start - origin[i]) * adinv;
-            let t1 = (interval.last - origin[i]) * adinv;
+            let t0 = (interval.start - origin[i]) * ray.inv_d[i];
+            let t1 = (interval.last - origin[i]) * ray.inv_d[i];
 
             ray_t.start = ray_t.start.max(t0.min(t1));
             ray_t.last = ray_t.last.min(t0.max(t1));

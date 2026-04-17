@@ -1,3 +1,4 @@
+use crate::common::float64::Float;
 use crate::spectrum::{Spectrum, WaveLenCnt};
 use image::{Rgb, Rgb32FImage};
 
@@ -21,9 +22,9 @@ impl Film {
         }
     }
 
-    pub fn new_with_ratio(width: usize, ratio: f64) -> Self {
+    pub fn new_with_ratio(width: usize, ratio: Float) -> Self {
         let width = width.max(1);
-        let height = (width as f64 / ratio).round().max(1.0) as usize;
+        let height = (width as Float / ratio).round().max(1.0) as usize;
         Self::new(width, height)
     }
 

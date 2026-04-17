@@ -1,4 +1,4 @@
-use crate::common::Float;
+use crate::common::{FRAC_1_PI, Float, PI};
 use crate::geo::{NormVecExtensions, VecExtensions, WorldDir};
 use crate::intersection::Intersection;
 use crate::pdf::{CosinePdf, SpherePdf, SurfacePdf};
@@ -7,7 +7,6 @@ use crate::ray::Ray;
 use crate::spectrum::Spectrum;
 use crate::texture::{SolidColor, Texture, TextureStore};
 use rand::RngExt;
-use std::f64::consts::{FRAC_1_PI, PI};
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -29,6 +28,8 @@ pub enum Bsdf {
     Lambertian(Lambertian),
     Metal(Metal),
 }
+
+const _: () = assert!(size_of::<Bsdf>() <= 32);
 
 impl Bsdf {
     pub fn emission(&self, isect: &Intersection) -> Spectrum {
@@ -152,7 +153,8 @@ impl BsdfTrait for Dielectric {
         let r_in = isect.ray.d;
         r_in.dbg_assert_normalized();
         let cos_theta = -r_in.dot(&isect.normal);
-        debug_assert!(cos_theta <= 1.);
+        debug_assert!(cos_theta <= 1. + 1e-5, "{cos_theta}");
+        let cos_theta = cos_theta.clamp(0.0, 1.0);
         let sin_theta = (1. - cos_theta * cos_theta).sqrt();
         let cant_refract = ri * sin_theta > 1.;
         let reflectance = Self::reflectance(cos_theta, ri);

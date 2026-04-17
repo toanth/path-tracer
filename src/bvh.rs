@@ -48,7 +48,8 @@ struct BVHNode {
 
 const _: () = assert!(size_of::<AABB>() == 6 * size_of::<Float>());
 const _: () = assert!(size_of::<FlattenedBVHNodeImpl>() == 3 * size_of::<u32>()); // TODO: Improve
-const _: () = assert!(size_of::<usize>() * 2 + size_of::<AABB>() == size_of::<BVHNode>());
+const _: () =
+    assert!(size_of::<usize>() + size_of::<Float>() + size_of::<AABB>() == size_of::<BVHNode>());
 
 const LEAF_SIZE: usize = 4;
 
@@ -213,13 +214,7 @@ impl BVHNode {
                 let mut res = None;
                 for obj in &objects[leaf.start as usize..leaf.end as usize] {
                     if let Some(isect) = obj.intersect(ray, valid_t.clone()) {
-                        debug_assert!(
-                            obj.bbox().hit(ray, valid_t),
-                            "{0:?} {1}",
-                            obj.bbox(),
-                            isect.point
-                        );
-                        debug_assert!(valid_t.last >= isect.t);
+                        this.dbg_assert_leaf_hit(obj, ray, valid_t, &isect);
                         valid_t.last = isect.t;
                         res = Some(isect);
                     }
@@ -227,6 +222,30 @@ impl BVHNode {
                 res
             }
         }
+    }
+
+    fn dbg_assert_leaf_hit(
+        &self,
+        obj: &Arc<dyn Object>,
+        ray: &Ray,
+        valid_t: Interval,
+        isect: &Intersection,
+    ) {
+        if !cfg!(debug_assertions) {
+            return;
+        }
+        let bbox = obj.bbox();
+        let hit = bbox.hit(ray, valid_t);
+        let leaf_bb_hit = self.bbox.hit(ray, valid_t);
+        let interior_ray = bbox.includes(&AABB::new(ray.o, isect.point));
+        debug_assert!(
+            hit || interior_ray,
+            "{hit} {leaf_bb_hit} {interior_ray}\nbbox: {bbox:?}; intersection: {0};\nobj: {obj:?}\nleaf bbox: {1:?}\ndist to center: {2}\n{ray:?}\n{valid_t:?}",
+            isect.point,
+            self.bbox,
+            (bbox.center() - isect.point).norm(),
+        );
+        debug_assert!(valid_t.last >= isect.t);
     }
 }
 

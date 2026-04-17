@@ -1,10 +1,9 @@
-use crate::common::Float;
+use crate::common::{FRAC_1_PI, Float};
 use crate::geo::{Normal, ONB, Pos, WorldDir};
 use crate::object::Object;
 use crate::rand::{RandEngine, rand_dir, random_cosine_direction};
 use crate::ray::Ray;
 use rand::RngExt;
-use std::f64::consts::FRAC_1_PI;
 use std::fmt::Debug;
 use std::mem;
 

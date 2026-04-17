@@ -1,8 +1,7 @@
-use crate::common::{Float, Vec2, Vec3};
+use crate::common::{FRAC_1_PI, FRAC_PI_2, FRAC_PI_4, Float, Vec2, Vec3};
 use crate::geo::{RelDir, WorldVec};
 use crate::rand::SquareSample;
 use nalgebra::{Matrix4, Rotation3, Scale3, Translation3, Unit};
-use std::f64::consts::{FRAC_1_PI, FRAC_PI_2, FRAC_PI_4};
 
 pub fn cos_theta(w: RelDir) -> Float {
     // assert_float_eq!(w.abs(), 1.0, abs <= Float::EPSILON);

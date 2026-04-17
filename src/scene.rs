@@ -1,6 +1,6 @@
 use crate::bvh::BVH;
 use crate::common::Float;
-use crate::geo::{AABB, Pos};
+use crate::geo::AABB;
 use crate::intersection::Intersection;
 use crate::object::{EnvMap, ObjList, Object};
 use crate::ray::Ray;
@@ -29,7 +29,7 @@ impl Default for Scene {
 impl Scene {
     pub fn new(env_map: EnvMap) -> Self {
         let env_map = Arc::new(env_map);
-        let bbox = AABB::new(Pos::origin(), Pos::origin());
+        let bbox = AABB::invalid();
         let light = ObjList::single(env_map.clone());
         Self {
             bvh: BVH::empty(),
@@ -82,7 +82,6 @@ impl Scene {
 
     pub fn intersect(&self, ray: &Ray) -> Option<Intersection<'_>> {
         let valid_t = (1e-5..=Float::INFINITY).into();
-        // self.bvh.dbg_intersect_slow(ray, valid_t)
         self.bvh.intersect(ray, valid_t)
     }
 }

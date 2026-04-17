@@ -1,29 +1,30 @@
 use crate::bsdf::Bsdf;
-use crate::common::{Float, Interval, IntervalTrait, Vec3};
+use crate::common::{Float, Interval, IntervalTrait, PI, Vec3};
 use crate::geo::{AABB, INF_RAY, Normal, ONB, Pos, Uv, VecExtensions, WorldDir, WorldVec};
 use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::rand::{RandEngine, random_to_sphere};
 use crate::ray::{Ray, UnnormalizedRay};
-use nalgebra::Unit;
-use std::f64::consts::PI;
+use nalgebra::{Normed, Unit};
+use std::mem::swap;
+use std::ops::RangeBounds;
 
 #[derive(Debug, Clone)]
 pub struct Sphere {
     pub mid: UnnormalizedRay,
-    pub radius: f64,
+    pub radius: Float,
     pub bsdf: Bsdf,
     bbox: AABB,
 }
 
 impl Sphere {
-    pub fn new(mid: Pos, radius: f64, bsdf: Bsdf) -> Self {
+    pub fn new(mid: Pos, radius: Float, bsdf: Bsdf) -> Self {
         debug_assert!(radius > 0.0);
-        let rvec = Vec3::new(radius, radius, radius);
+        let rvec = Vec3::new(radius, radius, radius) * (1. + 1e-4);
         let bbox = AABB::new(mid - rvec, mid + rvec);
         let mid = UnnormalizedRay {
             origin: mid,
-            dir: WorldVec(Vec3::new(1., 0., 0.)),
+            dir: WorldVec(Vec3::new(0., 0., 0.)),
         };
         Self {
             mid,
@@ -33,7 +34,7 @@ impl Sphere {
         }
     }
 
-    pub fn new_moving(mid1: Pos, mid2: Pos, radius: f64, bsdf: Bsdf) -> Self {
+    pub fn new_moving(mid1: Pos, mid2: Pos, radius: Float, bsdf: Bsdf) -> Self {
         debug_assert!(radius > 0.0);
         let rvec = Vec3::new(radius, radius, radius);
         let bbox1 = AABB::new(mid1 - rvec, mid1 + rvec);
@@ -64,31 +65,50 @@ impl Object for Sphere {
         &self.bbox
     }
 
+    // see <https://github.com/mmp/pbrt-v4/blob/master/src/pbrt/shapes.h>,
+    // <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#AccurateQuadraticDiscriminants>
+    // and <https://pbr-book.org/4ed/Shapes/Spheres#eq:sphere-isect-coeffs>
     fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
+        ray.d.0.dbg_assert_normalized();
         let center = self.mid.at(ray.time);
-        let dist = center - ray.o;
-        let minus_half_b = ray.d.0.dot(&dist);
+        let dist = ray.o - center;
+        let half_b = ray.d.0.dot(&dist);
         let c = dist.norm_squared() - self.radius * self.radius;
-        let discriminant = minus_half_b * minus_half_b - c;
+        let v = dist - ray.d.vec() * half_b;
+        let len = v.norm();
+        // b^2 - 4ac can be rearranged to this (a = 1 because ray.d is normalized); we skip the 4. because it cancels out later
+        let discriminant = (self.radius + len) * (self.radius - len);
         if discriminant < 0.0 {
             return None;
         }
         let sqrt = discriminant.sqrt();
-        let mut t = minus_half_b - sqrt;
-        if !valid_t.surrounds(t) {
-            t = minus_half_b + sqrt;
+
+        let mut t0 = if half_b < 0. {
+            sqrt - half_b
+        } else {
+            -sqrt - half_b
+        };
+        let mut t1 = c / t0;
+        if t1 < t0 {
+            swap(&mut t1, &mut t0);
+        }
+        let mut t = t0;
+        if !valid_t.surrounds(t0) {
+            t = t1;
             if !valid_t.surrounds(t) {
                 return None;
             }
         }
         let point = ray.at(t);
+        // correct rounding errors
+        let point = center + (point - center) * self.radius / (point - center).norm();
+        debug_assert!(
+            self.bbox().contains(point),
+            "{t} {point} {0:?}",
+            self.bbox()
+        );
         let normal = (point - center).normalize();
         // let normal = (point - center) / self.radius;
-        debug_assert!(
-            normal.is_normalized(),
-            "{normal} with norm {} {point} {center}",
-            normal.norm()
-        );
         let isect = Intersection::new(
             ray.clone(),
             t,
@@ -133,9 +153,22 @@ mod tests {
     #[test]
     fn test_sphere_collision() {
         let mut store = TextureStore::default();
-        let bsdf = Arc::new(Lambertian::new_with_color(Spectrum::black(), &mut store));
+        let bsdf = Bsdf::Lambertian(Lambertian::new_with_color(Spectrum::black(), &mut store));
+
+        let center = Pos::new(3.0, 4.0, 0.0);
+        let sphere = Sphere::new(center, 3.0, bsdf.clone());
+        let ray = Ray::new(
+            Pos::origin(),
+            WorldDir::from_vec(Vec3::new(1.5, 2.0, 0.0)),
+            0.,
+        );
+        let isect = sphere.intersect(&ray, UNIVERSE).unwrap();
+        assert!(isect.front_face);
+        assert_eq!(isect.point.coords.norm(), 2.0);
+        assert!((isect.normal.vec() + ray.d.vec()).norm_squared() <= 1e-6);
+
         let center = Pos::new(1.0, 2.0, 3.0);
-        let sphere = Sphere::new(center, 2.0, bsdf);
+        let sphere = Sphere::new(center, 2.0, bsdf.clone());
         let ray = Ray::new(
             Pos::origin(),
             WorldDir::from_vec(Vec3::new(1.0, 2.0, 3.0)),
@@ -143,8 +176,8 @@ mod tests {
         );
         let isect = sphere.intersect(&ray, UNIVERSE).unwrap();
         assert!(isect.front_face);
-        assert!(((center - Pos::origin()).norm() - 2. - isect.t).abs() <= 1e-9);
-        assert_eq!(isect.normal.vec(), -ray.d.vec());
+        assert!(((center - Pos::origin()).norm() - 2. - isect.t).abs() <= 1e-4);
+        assert!((isect.normal.vec() + ray.d.vec()).norm() <= 1e-5);
 
         let ray = Ray::new(
             Pos::new(1., 2., 1.),

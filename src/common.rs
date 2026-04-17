@@ -1,7 +1,35 @@
-use std::f64::consts::PI;
 use std::range::RangeInclusive;
 
-pub type Float = f64;
+#[allow(unused)]
+pub mod float32 {
+    pub type Float = f32;
+    pub const PI: Float = std::f32::consts::PI;
+    pub const FRAC_1_PI: Float = std::f32::consts::FRAC_1_PI;
+    pub const FRAC_PI_2: Float = std::f32::consts::FRAC_PI_2;
+    pub const FRAC_PI_4: Float = std::f32::consts::FRAC_PI_4;
+    pub const LOG2_E: Float = std::f32::consts::LOG2_E;
+}
+
+#[allow(unused)]
+pub mod float64 {
+    pub type Float = f64;
+    pub const PI: Float = std::f64::consts::PI;
+    pub const FRAC_1_PI: Float = std::f64::consts::FRAC_1_PI;
+    pub const FRAC_PI_2: Float = std::f64::consts::FRAC_PI_2;
+    pub const FRAC_PI_4: Float = std::f64::consts::FRAC_PI_4;
+    pub const LOG2_E: Float = std::f64::consts::LOG2_E;
+}
+
+// #[cfg(not(feature = "float-f64"))]
+// pub use float32::*;
+
+// #[cfg(feature = "float-f64")]
+pub use float64::*;
+
+pub fn gamma(n: usize) -> Float {
+    let n = n as Float;
+    n * Float::EPSILON / (1. - n * Float::EPSILON)
+}
 
 // use nalgebra::Vec3;
 pub type Vec2 = nalgebra::Vector2<Float>;

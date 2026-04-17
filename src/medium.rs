@@ -1,5 +1,5 @@
 use crate::bsdf::{Bsdf, Isotropic};
-use crate::common::{Float, Interval};
+use crate::common::{Float, Interval, LOG2_E};
 use crate::geo::{AABB, Normal, UNIVERSE, Uv, VecExtensions};
 use crate::intersection::Intersection;
 use crate::object::Object;
@@ -7,7 +7,6 @@ use crate::ray::Ray;
 use crate::spectrum::Spectrum;
 use crate::texture::{Texture, TextureStore};
 use rand::random;
-use std::f64::consts::LOG2_E;
 use std::sync::Arc;
 
 #[derive(Debug)]

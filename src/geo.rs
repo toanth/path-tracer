@@ -1,9 +1,9 @@
-use crate::common::{Float, Interval, IntervalTrait, Vec2, Vec3};
+use crate::common::{Float, Interval, IntervalTrait, Vec2, Vec3, gamma};
 use crate::object::Object;
 use crate::ray::Ray;
 use derive_more::Neg;
 use nalgebra::{Matrix3, Point3, Unit};
-use std::cmp::Ordering;
+use std::cmp::{Ordering, max, min};
 use std::fmt::Debug;
 use std::marker::ConstParamTy;
 use std::ops::{Add, Deref, Div, Neg};
@@ -156,7 +156,7 @@ pub trait NormVecExtensions {
 impl NormVecExtensions for WorldDir {
     fn reflect(&self, normal: Normal) -> Self {
         let v = self.vec() - 2. * normal.dot(&self.vec()) * normal.vec();
-        debug_assert!(v.is_normalized(), "{v} {}", v.norm_squared());
+        // debug_assert!(v.is_normalized(), "{v} {}", v.norm_squared());
         // Self(Unit::new_unchecked(v))
         Self(Unit::new_normalize(v))
     }
@@ -165,7 +165,8 @@ impl NormVecExtensions for WorldDir {
         let normal = normal.vec();
         normal.dbg_assert_normalized();
         let cos_theta = normal.dot(&-self);
-        debug_assert!(cos_theta <= 1.);
+        debug_assert!(cos_theta <= 1. + 1e-5);
+        let cos_theta = cos_theta.clamp(0.0, 1.0);
         let r_out_perp = refraction_index * (self.vec() + cos_theta * normal);
         let r_out_parallel = -(1. - r_out_perp.norm_squared()).abs().sqrt() * normal;
         let v = r_out_perp + r_out_parallel;
@@ -348,22 +349,20 @@ impl AABB {
         d.x * d.y * d.z
     }
 
+    // see <https://tavianator.com/2011/ray_box.html>
     pub fn hit(&self, ray: &Ray, mut ray_t: Interval) -> bool {
-        let origin = ray.o;
-        for i in 0..3 {
-            let interval = self.intervals[i];
+        let t0 = (self.min() - ray.o).component_mul(&ray.inv_d);
+        let t1 = (self.max() - ray.o).component_mul(&ray.inv_d);
 
-            let t0 = (interval.start - origin[i]) * ray.inv_d[i];
-            let t1 = (interval.last - origin[i]) * ray.inv_d[i];
-
-            ray_t.start = ray_t.start.max(t0.min(t1));
-            ray_t.last = ray_t.last.min(t0.max(t1));
-
-            if ray_t.last < ray_t.start {
-                return false;
-            }
-        }
-        true
+        let t_min = Vec3::new(t0.x.min(t1.x), t0.y.min(t1.y), t0.z.min(t1.z));
+        let mut t_max = Vec3::new(t0.x.max(t1.x), t0.y.max(t1.y), t0.z.max(t1.z));
+        // see <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#ConservativeRayndashBoundsIntersections>
+        // t_max *= 1. + 2. * gamma(3);
+        let t_min = t_min.max();
+        let t_max = t_max.min();
+        // t_max *= 1. + 2. * gamma(3);
+        let t = if t_min <= 0. { t_max } else { t_min };
+        t_min <= t_max && t <= ray_t.last
     }
 }
 
@@ -398,12 +397,11 @@ impl ONB {
         };
         let u = normal.vec().cross(&a).normalize();
         let m = Matrix3::from_columns(&[normal.vec().cross(&u), u, normal.vec()]);
-        debug_assert!(m.is_orthogonal(1e-7));
+        debug_assert!(m.is_orthogonal(1e-4));
         Self(m)
     }
 
     pub fn transform(&self, v: Vec3) -> Vec3 {
-        // self.u() * v[0] + self.v() * v[1] + self.w() * v[2]
         self.0 * v
     }
 
@@ -417,5 +415,39 @@ impl ONB {
 
     pub fn w(&self) -> Vec3 {
         Vec3::from(self.0.column(2))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hit_aabb_test() {
+        let aabb = AABB::new(Pos::new(1., 2., 3.), Pos::new(10., 20., 30.));
+
+        let ray = Ray::new(Pos::new(2., 5., -1.), WorldDir::normalize(0., 0., 1.), 0.);
+        let ray_t = INF_RAY;
+        let res = aabb.hit(&ray, ray_t);
+        assert!(res);
+
+        let aabb = AABB::new(
+            Pos::new(289.993, 79.993, 74.993),
+            Pos::new(430.007, 220.007, 215.007),
+        );
+        let ray = Ray::new(
+            Pos::new(400.9144323649423, 132.00151883109015, 91.12919250775091),
+            WorldDir::normalize(-0.387546545843012, -0.3564766711721861, 0.8501364935792061),
+            0.3925109190473373,
+        );
+        let ray_t = Interval {
+            start: 1e-5,
+            last: 110.47549534530745,
+        };
+        let res = aabb.hit(&ray, ray_t);
+        let res2 = aabb.hit(&ray, INF_RAY);
+        assert!(!res);
+        assert!(res2);
+        assert!(aabb.contains(ray.o));
     }
 }

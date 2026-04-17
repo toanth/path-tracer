@@ -49,7 +49,7 @@ impl<'a> Renderer<'a> {
             }
             if depth >= self.min_rr_depth {
                 let rr_p = (beta.0.max() as Float).clamp(0.01, 1.);
-                if rng.random_bool(rr_p) {
+                if rng.random_bool(rr_p as f64) {
                     beta *= 1. / rr_p;
                 } else {
                     // TODO: Could also return a "guess", as long as we subtract that from the non-terminated case it's still unbiased

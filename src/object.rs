@@ -1,5 +1,5 @@
 use crate::bsdf::{Bsdf, DiffuseLight};
-use crate::common::{Degree, Float, Interval, Vec3, degrees_to_radians};
+use crate::common::{Degree, FRAC_1_PI, Float, Interval, Vec3, degrees_to_radians};
 use crate::geo::{AABB, Normal, Pos, Uv, WorldDir, WorldVec};
 use crate::intersection::Intersection;
 use crate::rand::{RandEngine, rand_dir};
@@ -7,7 +7,6 @@ use crate::ray::Ray;
 use crate::spectrum::Spectrum;
 use crate::texture::{SkyboxTexture, SolidColor, Texture, TextureStore};
 use rand::prelude::IndexedRandom;
-use std::f64::consts::FRAC_1_PI;
 use std::fmt::Debug;
 use std::sync::Arc;
 
@@ -52,11 +51,11 @@ impl Object for EnvMap {
     fn intersect(&self, ray: &Ray, _valid_t: Interval) -> Option<Intersection<'_>> {
         let t = Float::INFINITY;
         let p = Pos::from(ray.d.vec());
-        let r = FRAC_1_PI * p.z.acos() / (p.x * p.x + p.y * p.y).sqrt();
+        let r = FRAC_1_PI * p.z.clamp(0., 1.).acos() / (p.x * p.x + p.y * p.y + 1e-6).sqrt();
         let uv = Uv::new(p.x * r / 2. + 0.5, p.y * r / 2. + 0.5);
         debug_assert!(
             (0. ..=1.).contains(&uv[0]) && (0. ..=1.).contains(&uv[0]),
-            "{uv}"
+            "{uv} {r} {p}"
         );
         Some(Intersection::new(
             ray.clone(),

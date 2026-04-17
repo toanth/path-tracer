@@ -1,9 +1,8 @@
-use crate::common::{Float, Vec2, Vec3};
+use crate::common::{Float, PI, Vec2, Vec3};
 use crate::geo::WorldDir;
 use nalgebra::Unit;
 use rand::RngExt;
 use rand::prelude::ThreadRng;
-use std::f64::consts::PI;
 
 pub type RandEngine = ThreadRng;
 
@@ -21,7 +20,7 @@ pub fn sample_disc(rng: &mut RandEngine) -> Vec2 {
     loop {
         let vec = Vec2::new(rng.random(), rng.random());
         let len = vec.norm_squared();
-        if len <= 1.0 && len >= 1e-160 {
+        if len <= 1.0 && len >= 1e-40 {
             return vec.normalize();
         }
     }
@@ -33,7 +32,7 @@ pub fn rand_dir(rng: &mut RandEngine) -> WorldDir {
         let mut f = || rng.random_range(-1. ..1.);
         let vec = Vec3::new(f(), f(), f());
         let len = vec.norm_squared();
-        if len <= 1.0 && len >= 1e-160 {
+        if len <= 1.0 && len >= 1e-40 {
             return WorldDir(Unit::new_normalize(vec));
         }
     }

@@ -173,9 +173,9 @@ fn bouncing_spheres() -> Film {
         for b in -11..11 {
             let choose_mat: Float = random();
             let center = Pos::new(
-                a as f64 + 0.9 * random::<Float>(),
+                a as Float + 0.9 * random::<Float>(),
                 0.2,
-                b as f64 + 0.9 * random::<Float>(),
+                b as Float + 0.9 * random::<Float>(),
             );
 
             if (center - Pos::new(4., 0.2, 0.)).norm() <= 0.9 {
@@ -223,7 +223,10 @@ fn bouncing_spheres() -> Film {
     opts.shutter_open = 0.2; //0.5;
     let camera = Camera::new(400, 16. / 9., opts);
 
-    camera.render(&scene, RenderOpts::new(100))
+    let mut opts = RenderOpts::new(500);
+    opts.num_threads = Some(1);
+
+    camera.render(&scene, opts)
 }
 
 fn checkered_spheres() -> Film {
@@ -873,7 +876,7 @@ fn cornell_sphere() -> Film {
 
 #[allow(unused)]
 enum Scenes {
-    SimpleSphere,
+    SimpleSpheres,
     BouncingSpheres,
     CheckeredSpheres,
     Earth,
@@ -891,9 +894,9 @@ enum Scenes {
 
 pub fn main() -> Res<()> {
     let path = Path::new("output.ppm");
-    let opt = Scenes::CornellBox;
+    let opt = Scenes::BouncingSpheres;
     let film = match opt {
-        Scenes::SimpleSphere => simple_spheres(),
+        Scenes::SimpleSpheres => simple_spheres(),
         Scenes::BouncingSpheres => bouncing_spheres(),
         Scenes::CheckeredSpheres => checkered_spheres(),
         Scenes::Earth => earth()?,

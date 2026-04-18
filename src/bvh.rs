@@ -150,6 +150,7 @@ impl BVHNode {
 
     fn intersect<'a>(
         ray: &Ray,
+        negative: [bool; 3],
         mut valid_t: Interval,
         objects: &'a [Arc<dyn Object>],
         nodes: &'a [BVHNode],
@@ -162,15 +163,20 @@ impl BVHNode {
         }
         match &this.nested {
             BVHNodeImpl::Inner(right) => {
-                let left = idx + 1;
-                if let Some(res) = Self::intersect(ray, valid_t.clone(), objects, nodes, left, rng)
+                let [first, second] = if negative[right.axis as usize] {
+                    [right.right as usize, idx + 1]
+                } else {
+                    [idx + 1, right.right as usize]
+                };
+                if let Some(res) =
+                    Self::intersect(ray, negative, valid_t.clone(), objects, nodes, first, rng)
                 {
                     debug_assert!(res.t <= valid_t.last);
                     valid_t.last = res.t;
-                    Self::intersect(ray, valid_t, objects, nodes, right.right as usize, rng)
+                    Self::intersect(ray, negative, valid_t, objects, nodes, second, rng)
                         .or(Some(res))
                 } else {
-                    Self::intersect(ray, valid_t, objects, nodes, right.right as usize, rng)
+                    Self::intersect(ray, negative, valid_t, objects, nodes, second, rng)
                 }
             }
             BVHNodeImpl::Leaf(leaf) => {
@@ -280,7 +286,16 @@ impl Object for BVH {
         valid_t: Interval,
         rng: &mut RandEngine,
     ) -> Option<Intersection<'_>> {
+        let negative = ray.inv_d.map(|d| d < 0.);
         // return self.dbg_intersect_slow(ray, valid_t);
-        BVHNode::intersect(ray, valid_t, &self.objects, &self.nodes, 0, rng)
+        BVHNode::intersect(
+            ray,
+            negative.data.0[0],
+            valid_t,
+            &self.objects,
+            &self.nodes,
+            0,
+            rng,
+        )
     }
 }

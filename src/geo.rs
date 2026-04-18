@@ -1,9 +1,9 @@
-use crate::common::{Float, Interval, IntervalTrait, Vec2, Vec3, gamma};
+use crate::common::{Float, Interval, IntervalTrait, Vec2, Vec3};
 use crate::object::Object;
 use crate::ray::Ray;
 use derive_more::Neg;
 use nalgebra::{Matrix3, Point3, Unit};
-use std::cmp::{Ordering, max, min};
+use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::marker::ConstParamTy;
 use std::ops::{Add, Deref, Div, Neg};
@@ -350,12 +350,12 @@ impl AABB {
     }
 
     // see <https://tavianator.com/2011/ray_box.html>
-    pub fn hit(&self, ray: &Ray, mut ray_t: Interval) -> bool {
+    pub fn hit(&self, ray: &Ray, ray_t: Interval) -> bool {
         let t0 = (self.min() - ray.o).component_mul(&ray.inv_d);
         let t1 = (self.max() - ray.o).component_mul(&ray.inv_d);
 
         let t_min = Vec3::new(t0.x.min(t1.x), t0.y.min(t1.y), t0.z.min(t1.z));
-        let mut t_max = Vec3::new(t0.x.max(t1.x), t0.y.max(t1.y), t0.z.max(t1.z));
+        let t_max = Vec3::new(t0.x.max(t1.x), t0.y.max(t1.y), t0.z.max(t1.z));
         // see <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#ConservativeRayndashBoundsIntersections>
         // t_max *= 1. + 2. * gamma(3);
         let t_min = t_min.max();

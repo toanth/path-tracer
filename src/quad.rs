@@ -59,7 +59,12 @@ impl Object for Quad {
         &self.bbox
     }
 
-    fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        _rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
         let denom = self.normal.dot(&ray.d);
         if denom.abs() < 1e-8 {
             return None;
@@ -83,8 +88,8 @@ impl Object for Quad {
         ))
     }
 
-    fn pdf_value(&self, ray: &Ray) -> Float {
-        let Some(isect) = self.intersect(&ray, INF_RAY) else {
+    fn pdf_value(&self, ray: &Ray, rng: &mut RandEngine) -> Float {
+        let Some(isect) = self.intersect(&ray, INF_RAY, rng) else {
             return 0.0;
         };
         let dist_sq = isect.t * isect.t;

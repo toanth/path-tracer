@@ -5,9 +5,8 @@ use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::rand::{RandEngine, random_to_sphere};
 use crate::ray::{Ray, UnnormalizedRay};
-use nalgebra::{Normed, Unit};
+use nalgebra::Unit;
 use std::mem::swap;
-use std::ops::RangeBounds;
 
 #[derive(Debug, Clone)]
 pub struct Sphere {
@@ -68,7 +67,12 @@ impl Object for Sphere {
     // see <https://github.com/mmp/pbrt-v4/blob/master/src/pbrt/shapes.h>,
     // <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#AccurateQuadraticDiscriminants>
     // and <https://pbr-book.org/4ed/Shapes/Spheres#eq:sphere-isect-coeffs>
-    fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        _rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
         ray.d.0.dbg_assert_normalized();
         let center = self.mid.at(ray.time);
         let dist = ray.o - center;
@@ -76,7 +80,7 @@ impl Object for Sphere {
         let c = dist.norm_squared() - self.radius * self.radius;
         let v = dist - ray.d.vec() * half_b;
         let len = v.norm();
-        // b^2 - 4ac can be rearranged to this (a = 1 because ray.d is normalized); we skip the 4. because it cancels out later
+        // b^2 - 4ac can be rearranged to 4 * this (a = 1 because ray.d is normalized); we skip the 4. because it cancels out later
         let discriminant = (self.radius + len) * (self.radius - len);
         if discriminant < 0.0 {
             return None;
@@ -120,8 +124,8 @@ impl Object for Sphere {
         Some(isect)
     }
 
-    fn pdf_value(&self, ray: &Ray) -> Float {
-        let Some(isect) = self.intersect(ray, INF_RAY) else {
+    fn pdf_value(&self, ray: &Ray, rng: &mut RandEngine) -> Float {
+        let Some(isect) = self.intersect(ray, INF_RAY, rng) else {
             return 0.;
         };
         let dist_sq = isect.t * isect.t;
@@ -149,10 +153,12 @@ mod tests {
     use crate::ray::Ray;
     use crate::spectrum::Spectrum;
     use crate::texture::TextureStore;
+    use rand::SeedableRng;
 
     #[test]
     fn test_sphere_collision() {
         let mut store = TextureStore::default();
+        let mut rng = RandEngine::seed_from_u64(42);
         let bsdf = Bsdf::Lambertian(Lambertian::new_with_color(Spectrum::black(), &mut store));
 
         let center = Pos::new(3.0, 4.0, 0.0);
@@ -162,7 +168,7 @@ mod tests {
             WorldDir::from_vec(Vec3::new(1.5, 2.0, 0.0)),
             0.,
         );
-        let isect = sphere.intersect(&ray, UNIVERSE).unwrap();
+        let isect = sphere.intersect(&ray, UNIVERSE, &mut rng).unwrap();
         assert!(isect.front_face);
         assert_eq!(isect.point.coords.norm(), 2.0);
         assert!((isect.normal.vec() + ray.d.vec()).norm_squared() <= 1e-6);
@@ -174,7 +180,7 @@ mod tests {
             WorldDir::from_vec(Vec3::new(1.0, 2.0, 3.0)),
             0.,
         );
-        let isect = sphere.intersect(&ray, UNIVERSE).unwrap();
+        let isect = sphere.intersect(&ray, UNIVERSE, &mut rng).unwrap();
         assert!(isect.front_face);
         assert!(((center - Pos::origin()).norm() - 2. - isect.t).abs() <= 1e-4);
         assert!((isect.normal.vec() + ray.d.vec()).norm() <= 1e-5);
@@ -184,12 +190,12 @@ mod tests {
             WorldDir::from_vec(Vec3::new(0., 1., 0.)),
             0.,
         );
-        let isect = sphere.intersect(&ray, UNIVERSE).unwrap();
+        let isect = sphere.intersect(&ray, UNIVERSE, &mut rng).unwrap();
         assert!(isect.front_face);
         assert_eq!(isect.normal.dot(&ray.d), 0.);
 
         let ray = Ray::new(center, WorldDir::from_vec(Vec3::new(0., 2., 0.)), 0.);
-        let isect = sphere.intersect(&ray, INF_RAY).unwrap();
+        let isect = sphere.intersect(&ray, INF_RAY, &mut rng).unwrap();
         assert!(!isect.front_face);
         assert_eq!(ray.d.vec(), -isect.normal.vec());
     }

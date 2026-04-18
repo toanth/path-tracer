@@ -8,7 +8,9 @@ use std::fmt::Debug;
 use std::mem;
 
 pub trait Pdf: Debug + Send + Sync {
-    fn value(&self, dir: WorldDir) -> Float;
+    // takes an rng because it might haev to perform an intersection test, which needs
+    // an rng in the case of a medium
+    fn value(&self, dir: WorldDir, rng: &mut RandEngine) -> Float;
     fn generate(&self, rng: &mut RandEngine) -> (WorldDir, Float);
 }
 
@@ -20,10 +22,10 @@ pub enum SurfacePdf {
 }
 
 impl Pdf for SurfacePdf {
-    fn value(&self, dir: WorldDir) -> Float {
+    fn value(&self, dir: WorldDir, rng: &mut RandEngine) -> Float {
         match self {
-            SurfacePdf::Sphere(pdf) => pdf.value(dir),
-            SurfacePdf::Cosine(pdf) => pdf.value(dir),
+            SurfacePdf::Sphere(pdf) => pdf.value(dir, rng),
+            SurfacePdf::Cosine(pdf) => pdf.value(dir, rng),
         }
     }
 
@@ -39,7 +41,7 @@ impl Pdf for SurfacePdf {
 pub struct SpherePdf;
 
 impl Pdf for SpherePdf {
-    fn value(&self, _dir: WorldDir) -> Float {
+    fn value(&self, _dir: WorldDir, _rng: &mut RandEngine) -> Float {
         FRAC_1_PI / 4.
     }
 
@@ -62,14 +64,14 @@ impl CosinePdf {
 }
 
 impl Pdf for CosinePdf {
-    fn value(&self, dir: WorldDir) -> Float {
+    fn value(&self, dir: WorldDir, _rng: &mut RandEngine) -> Float {
         let cos_theta = dir.0.dot(&self.uvw.w());
         (cos_theta * FRAC_1_PI).max(1e-8)
     }
 
     fn generate(&self, rng: &mut RandEngine) -> (WorldDir, Float) {
         let dir = WorldDir::unchecked(self.uvw.transform(random_cosine_direction(rng).vec()));
-        let value = self.value(dir);
+        let value = self.value(dir, rng);
         (dir, value)
     }
 }
@@ -88,14 +90,14 @@ impl<'a> HittablePdf<'a> {
 }
 
 impl Pdf for HittablePdf<'_> {
-    fn value(&self, dir: WorldDir) -> Float {
+    fn value(&self, dir: WorldDir, rng: &mut RandEngine) -> Float {
         let ray = Ray::new(self.origin, dir, self.time);
-        self.obj.pdf_value(&ray)
+        self.obj.pdf_value(&ray, rng)
     }
 
     fn generate(&self, rng: &mut RandEngine) -> (WorldDir, Float) {
         let dir = self.obj.random(&self.origin, self.time, rng);
-        (dir, self.value(dir))
+        (dir, self.value(dir, rng))
     }
 }
 
@@ -114,11 +116,11 @@ impl<'a> MixturePdf<'a> {
 
 impl Pdf for MixturePdf<'_> {
     // MIS using the balance heuristic, which is optimal in the one-sample model
-    fn value(&self, dir: WorldDir) -> Float {
-        let a = self.a.value(dir);
-        let b = self.b.value(dir);
+    fn value(&self, dir: WorldDir, rng: &mut RandEngine) -> Float {
+        let a = self.a.value(dir, rng);
+        let b = self.b.value(dir, rng);
         let weight = power_heuristic(a, b);
-        (self.a.value(dir) * 0.5 + self.b.value(dir) * 0.5) / weight
+        (self.a.value(dir, rng) * 0.5 + self.b.value(dir, rng) * 0.5) / weight
     }
 
     fn generate(&self, rng: &mut RandEngine) -> (WorldDir, Float) {
@@ -128,7 +130,7 @@ impl Pdf for MixturePdf<'_> {
             mem::swap(&mut a, &mut b);
         }
         let (dir, value_a) = a.generate(rng);
-        let value_b = b.value(dir);
+        let value_b = b.value(dir, rng);
         let value = (value_a + value_b) / 2.0;
         (dir, value)
     }

@@ -31,7 +31,6 @@ pub fn gamma(n: usize) -> Float {
     n * Float::EPSILON / (1. - n * Float::EPSILON)
 }
 
-// use nalgebra::Vec3;
 pub type Vec2 = nalgebra::Vector2<Float>;
 pub type Vec3 = nalgebra::Vector3<Float>;
 

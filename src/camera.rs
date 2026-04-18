@@ -9,7 +9,7 @@ use crate::scene::Scene;
 use crate::spectrum::Spectrum;
 use itertools::Itertools;
 use rand::prelude::SliceRandom;
-use rand::{RngExt, random, rng};
+use rand::{RngExt, SeedableRng};
 use rayon::iter::ParallelBridge;
 use rayon::iter::ParallelIterator;
 use std::sync::Mutex;
@@ -17,7 +17,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Clone)]
 pub struct RenderOpts {
     /// The number of samples per pixel; samples are stratified across the pixel
     pub samples_per_pixel: usize,
@@ -27,6 +27,8 @@ pub struct RenderOpts {
     pub min_rr_depth: usize,
     /// Number of threads, or `None` to autodetect
     pub num_threads: Option<usize>,
+    /// Random engine to use; allows rendering deterministically
+    pub rng: RandEngine,
 }
 
 impl RenderOpts {
@@ -36,6 +38,8 @@ impl RenderOpts {
             max_depth: 50,
             min_rr_depth: 1,
             num_threads: None,
+            // Use a deterministic seed by default for reproducibility
+            rng: RandEngine::seed_from_u64(42),
         }
     }
 }
@@ -154,7 +158,7 @@ impl Camera {
                 self.render_chunk(
                     PixelCoords { x: file, y: row },
                     scene,
-                    opts,
+                    opts.clone(),
                     &film,
                     num_chunks,
                 );
@@ -168,21 +172,22 @@ impl Camera {
         &self,
         start: PixelCoords,
         scene: &Scene,
-        opts: RenderOpts,
+        mut opts: RenderOpts,
         film: &Mutex<Film>,
         num_chunks: usize,
     ) {
+        opts.rng
+            .advance((start.x + start.y * self.film_size.x) as u128);
         let filter = self.opts.filter.as_ref();
         let radius = filter.radius() as isize;
         let len = filter.radius_usize() * 2 + TILE_LEN;
         let mut tile = vec![(Spectrum::black(), 0.); len * len];
-        let mut rng = rng();
-        let renderer = Renderer::new(scene, opts);
+        let renderer = Renderer::new(scene, opts.clone());
         for y in 0..len {
             let global_y = (start.y + y) as isize - radius;
             for x in 0..len {
                 let global_x = (start.x + x) as isize - radius;
-                let ray_position = Self::lhq_sample(opts.samples_per_pixel, &mut rng);
+                let ray_position = Self::lhq_sample(opts.samples_per_pixel, &mut opts.rng);
                 for offset in ray_position {
                     let x = x as Float + offset.0.x;
                     let y = y as Float + offset.0.y;
@@ -192,11 +197,11 @@ impl Camera {
                         + global_x * self.pixel_delta_u
                         + global_y * self.pixel_delta_v;
                     let dir = WorldDir::from_vec(pixel_start - self.opts.look_from);
-                    let origin = self.sample_ray_origin(&mut rng);
-                    let time = random::<Float>() * self.opts.shutter_open;
+                    let origin = self.sample_ray_origin(&mut opts.rng);
+                    let time = opts.rng.random::<Float>() * self.opts.shutter_open;
                     debug_assert!((0. ..=self.opts.shutter_open).contains(&time));
                     let ray = Ray::new(origin, dir, time);
-                    let sample = renderer.trace(ray, &mut rng);
+                    let sample = renderer.trace(ray, &mut opts.rng);
                     filter.insert(
                         sample,
                         x,

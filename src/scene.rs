@@ -3,6 +3,7 @@ use crate::common::Float;
 use crate::geo::AABB;
 use crate::intersection::Intersection;
 use crate::object::{EnvMap, ObjList, Object};
+use crate::rand::RandEngine;
 use crate::ray::Ray;
 use crate::spectrum::Spectrum;
 use crate::texture::TextureStore;
@@ -80,8 +81,8 @@ impl Scene {
         self.bvh = BVH::new(mem::take(&mut self.objects));
     }
 
-    pub fn intersect(&self, ray: &Ray) -> Option<Intersection<'_>> {
+    pub fn intersect(&self, ray: &Ray, rng: &mut RandEngine) -> Option<Intersection<'_>> {
         let valid_t = (1e-5..=Float::INFINITY).into();
-        self.bvh.intersect(ray, valid_t)
+        self.bvh.intersect(ray, valid_t, rng)
     }
 }

@@ -6,7 +6,6 @@ pub struct Ray {
     pub o: Pos,
     pub d: WorldDir,
     pub inv_d: Vec3,
-    // pub t_max: Cell<Float>,
     pub time: Float,
     // pub medium: &'a Medium,
 }

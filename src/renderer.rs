@@ -36,10 +36,10 @@ impl<'a> Renderer<'a> {
             if beta.is_black() {
                 break;
             }
-            let isect = self.scene.intersect(&ray).unwrap_or_else(|| {
+            let isect = self.scene.intersect(&ray, rng).unwrap_or_else(|| {
                 self.scene
                     .env_map
-                    .intersect(&ray, (0. ..=Float::INFINITY).into())
+                    .intersect(&ray, (0. ..=Float::INFINITY).into(), rng)
                     .unwrap()
             });
             let emission = isect.bsdf.emission(&isect);

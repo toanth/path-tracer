@@ -3,6 +3,7 @@ use crate::common::Interval;
 use crate::geo::AABB;
 use crate::intersection::Intersection;
 use crate::object::Object;
+use crate::rand::RandEngine;
 use crate::ray::Ray;
 use std::sync::Arc;
 
@@ -24,7 +25,12 @@ impl Object for Instance {
         &self.bvh.bbox()
     }
 
-    fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
-        self.bvh.intersect(ray, valid_t)
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
+        self.bvh.intersect(ray, valid_t, rng)
     }
 }

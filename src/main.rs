@@ -30,24 +30,25 @@ use crate::bsdf::{Bsdf, Dielectric, DiffuseLight, Lambertian, Metal};
 use crate::camera::{Camera, CameraOpts, RenderOpts};
 use crate::common::{Degree, Float, Res, Vec3};
 use crate::export::write_ppm;
-use crate::geo::{Pos, WorldDir, WorldVec};
 // use eframe::{Frame, egui};
 // use egui::{ColorImage, Context, ImageSource, Key, Ui};
 use crate::film::Film;
+use crate::geo::{Pos, WorldDir, WorldVec};
 use crate::instance::Instance;
 use crate::medium::ConvexConstantMedium;
 use crate::object::{EnvMap, ObjList, Object, Rotate, Translate};
 use crate::quad::{Quad, make_box};
+// use eframe::{Frame, egui};
+// use egui::{ColorImage, Context, ImageSource, Key, Ui};
+use crate::rand::RandEngine;
 use crate::scene::Scene;
 use crate::sphere::Sphere;
 use crate::texture::{CheckerTexture, ImageTexture, NoiseTexture};
-use ::rand::{RngExt, random, random_range, rng};
+use ::rand::{RngExt, SeedableRng};
+use spectrum::Spectrum;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
-// use eframe::{Frame, egui};
-// use egui::{ColorImage, Context, ImageSource, Key, Ui};
-use spectrum::Spectrum;
 //
 // type EguiImage = egui::Image<'static>;
 //
@@ -155,6 +156,7 @@ fn simple_spheres() -> Film {
 
 fn bouncing_spheres() -> Film {
     let mut scene = Scene::default();
+    let mut rng = RandEngine::seed_from_u64(123);
 
     let checker = CheckerTexture::new_for_colors(
         Spectrum::from_rgb(0.2, 0.3, 0.1),
@@ -171,26 +173,26 @@ fn bouncing_spheres() -> Film {
 
     for a in -11..11 {
         for b in -11..11 {
-            let choose_mat: Float = random();
+            let choose_mat: Float = rng.random();
             let center = Pos::new(
-                a as Float + 0.9 * random::<Float>(),
+                a as Float + 0.9 * rng.random::<Float>(),
                 0.2,
-                b as Float + 0.9 * random::<Float>(),
+                b as Float + 0.9 * rng.random::<Float>(),
             );
 
             if (center - Pos::new(4., 0.2, 0.)).norm() <= 0.9 {
                 continue;
             }
             if choose_mat < 0.8 {
-                let albedo = Spectrum::rand(&mut rng()) * Spectrum::rand(&mut rng());
-                let center2 = center + Vec3::new(0., random::<Float>() / 2., 0.);
+                let albedo = Spectrum::rand(&mut rng) * Spectrum::rand(&mut rng);
+                let center2 = center + Vec3::new(0., rng.random::<Float>() / 2., 0.);
                 let sphere_mat =
                     Bsdf::Lambertian(Lambertian::new_with_color(albedo, scene.texture_store()));
                 scene.add(Sphere::new_moving(center, center2, 0.2, sphere_mat));
                 // scene.add(Sphere::new(center, 0.2, sphere_mat));
             } else if choose_mat < 0.95 {
-                let albedo = Spectrum::rand(&mut rng());
-                let fuzz = random_range(0.5..1.);
+                let albedo = Spectrum::rand(&mut rng);
+                let fuzz = rng.random_range(0.5..1.);
                 let sphere_mat = Bsdf::Metal(Metal::new(albedo, fuzz));
                 scene.add(Sphere::new(center, 0.2, sphere_mat));
             } else {
@@ -270,7 +272,8 @@ fn earth() -> Res<Film> {
 
 fn perlin_spheres() -> Film {
     let mut scene = Scene::default();
-    let perlin = Arc::new(NoiseTexture::new(4., &mut rng()));
+    let mut rng = RandEngine::seed_from_u64(999);
+    let perlin = Arc::new(NoiseTexture::new(4., &mut rng));
     let perlin = Bsdf::Lambertian(Lambertian::new(perlin));
     scene.add(Sphere::new(Pos::new(0., -1000., 0.), 1000., perlin.clone()));
     scene.add(Sphere::new(Pos::new(0., 2., 0.), 2., perlin));
@@ -347,7 +350,7 @@ fn quads() -> Film {
 
 fn simple_light() -> Film {
     let mut scene = Scene::default();
-    let pertext = Arc::new(NoiseTexture::new(4., &mut rng()));
+    let pertext = Arc::new(NoiseTexture::new(4., &mut RandEngine::seed_from_u64(0)));
     let pertext = Bsdf::Lambertian(Lambertian::new(pertext));
     scene.add(Sphere::new(
         Pos::new(0., -1000., 0.),
@@ -551,7 +554,7 @@ fn cornell_smoke() -> Film {
     camera.render(&scene, RenderOpts::new(500))
 }
 
-fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
+fn final_scene(image_width: usize, mut render_opts: RenderOpts) -> Res<Film> {
     let mut scene = Scene::new_with_black_env();
     let ground = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.48, 0.83, 0.53),
@@ -567,7 +570,7 @@ fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
             let z0 = -1000.0 + j as Float * w;
             let y0 = 0.0;
             let x1 = x0 + w;
-            let y1 = rng().random_range(1. ..=101.);
+            let y1 = render_opts.rng.random_range(1. ..=101.);
             let z1 = z0 + w;
 
             boxes1.push(Arc::new(make_box(
@@ -643,7 +646,7 @@ fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
         scene.texture_store(),
     )?));
     scene.add(Sphere::new(Pos::new(400., 200., 400.), 100., emat));
-    let pertext = Arc::new(NoiseTexture::new(0.5, &mut rng()));
+    let pertext = Arc::new(NoiseTexture::new(0.5, &mut RandEngine::seed_from_u64(100)));
     scene.add(Sphere::new(
         Pos::new(220., 280., 300.),
         80.,
@@ -659,9 +662,9 @@ fn final_scene(image_width: usize, render_opts: RenderOpts) -> Res<Film> {
     let ns = 1000;
     for _ in 0..ns {
         let pos = Pos::new(
-            random_range(r.clone()),
-            random_range(r.clone()),
-            random_range(r.clone()),
+            render_opts.rng.random_range(r.clone()),
+            render_opts.rng.random_range(r.clone()),
+            render_opts.rng.random_range(r.clone()),
         );
         boxes2.push(Arc::new(Sphere::new(pos, 10., white.clone())));
     }
@@ -895,6 +898,7 @@ enum Scenes {
 pub fn main() -> Res<()> {
     let path = Path::new("output.ppm");
     let opt = Scenes::BouncingSpheres;
+    let rng = RandEngine::seed_from_u64(!1);
     let film = match opt {
         Scenes::SimpleSpheres => simple_spheres(),
         Scenes::BouncingSpheres => bouncing_spheres(),
@@ -912,6 +916,7 @@ pub fn main() -> Res<()> {
                 max_depth: 30,
                 min_rr_depth: 30,
                 num_threads: None,
+                rng,
             },
         )?,
         Scenes::EnvMap => env_map()?,
@@ -924,6 +929,7 @@ pub fn main() -> Res<()> {
                 max_depth: 4,
                 min_rr_depth: 4,
                 num_threads: None,
+                rng,
             },
         )?,
     };

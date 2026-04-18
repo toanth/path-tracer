@@ -13,9 +13,14 @@ use std::sync::Arc;
 pub trait Object: Debug + Send + Sync {
     fn bbox(&self) -> &AABB;
 
-    fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>>;
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        _rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>>;
 
-    fn pdf_value(&self, _ray: &Ray) -> Float {
+    fn pdf_value(&self, _ray: &Ray, _rng: &mut RandEngine) -> Float {
         0.
     }
 
@@ -48,7 +53,12 @@ impl Object for EnvMap {
         &self.bbox
     }
 
-    fn intersect(&self, ray: &Ray, _valid_t: Interval) -> Option<Intersection<'_>> {
+    fn intersect(
+        &self,
+        ray: &Ray,
+        _valid_t: Interval,
+        _rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
         let t = Float::INFINITY;
         let p = Pos::from(ray.d.vec());
         let r = FRAC_1_PI * p.z.clamp(0., 1.).acos() / (p.x * p.x + p.y * p.y + 1e-6).sqrt();
@@ -67,7 +77,7 @@ impl Object for EnvMap {
         ))
     }
 
-    fn pdf_value(&self, _ray: &Ray) -> Float {
+    fn pdf_value(&self, _ray: &Ray, _rng: &mut RandEngine) -> Float {
         1.
     }
 
@@ -99,9 +109,14 @@ impl Object for Translate {
         &self.bbox
     }
 
-    fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
         let ray = Ray::new(ray.o - self.offset.0, ray.d, ray.time);
-        let mut res = self.object.intersect(&ray, valid_t);
+        let mut res = self.object.intersect(&ray, valid_t, rng);
         if let Some(isect) = &mut res {
             isect.point += self.offset.0;
         }
@@ -179,11 +194,16 @@ impl Object for Rotate /*<AXIS>*/ {
         &self.bbox
     }
 
-    fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
         let origin = Pos::from(self.transform(ray.o.coords));
         let direction = self.transform(ray.d.vec());
         let ray = Ray::new(origin, WorldDir::unchecked(direction), ray.time);
-        let mut res = self.object.intersect(&ray, valid_t);
+        let mut res = self.object.intersect(&ray, valid_t, rng);
         if let Some(isect) = &mut res {
             isect.point = Pos::from(self.transform_inv(isect.point.coords));
             let normal = self.transform_inv(isect.normal.vec());
@@ -217,10 +237,15 @@ impl Object for ObjList {
         &self.bbox
     }
 
-    fn intersect(&self, ray: &Ray, mut valid_t: Interval) -> Option<Intersection<'_>> {
+    fn intersect(
+        &self,
+        ray: &Ray,
+        mut valid_t: Interval,
+        rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
         let mut res = None;
         for obj in &self.objects {
-            if let Some(isect) = obj.intersect(ray, valid_t.clone()) {
+            if let Some(isect) = obj.intersect(ray, valid_t.clone(), rng) {
                 debug_assert!(valid_t.last >= isect.t);
                 valid_t.last = isect.t;
                 res = Some(isect);
@@ -229,10 +254,14 @@ impl Object for ObjList {
         res
     }
 
-    fn pdf_value(&self, ray: &Ray) -> Float {
+    fn pdf_value(&self, ray: &Ray, rng: &mut RandEngine) -> Float {
         let weight = 1. / self.objects.len() as Float;
         // TODO: Not correct if objects occlude each other
-        self.objects.iter().map(|o| o.pdf_value(ray)).sum::<Float>() * weight
+        self.objects
+            .iter()
+            .map(|o| o.pdf_value(ray, rng))
+            .sum::<Float>()
+            * weight
     }
 
     fn random(&self, origin: &Pos, time: Float, rng: &mut RandEngine) -> WorldDir {

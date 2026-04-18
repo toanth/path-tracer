@@ -2,6 +2,7 @@ use crate::common::{Float, Interval, IntervalTrait};
 use crate::geo::AABB;
 use crate::intersection::Intersection;
 use crate::object::Object;
+use crate::rand::RandEngine;
 use crate::ray::Ray;
 use std::sync::Arc;
 
@@ -193,6 +194,7 @@ impl BVHNode {
         objects: &'a [Arc<dyn Object>],
         nodes: &'a [BVHNode],
         idx: usize,
+        rng: &mut RandEngine,
     ) -> Option<Intersection<'a>> {
         let this = &nodes[idx];
         if !this.bbox.hit(ray, valid_t) {
@@ -201,19 +203,20 @@ impl BVHNode {
         match &this.nested {
             FlattenedBVHNodeImpl::Inner(right) => {
                 let left = idx + 1;
-                if let Some(res) = Self::intersect(ray, valid_t.clone(), objects, nodes, left) {
+                if let Some(res) = Self::intersect(ray, valid_t.clone(), objects, nodes, left, rng)
+                {
                     debug_assert!(res.t <= valid_t.last);
                     valid_t.last = res.t;
-                    Self::intersect(ray, valid_t, objects, nodes, right.right as usize)
+                    Self::intersect(ray, valid_t, objects, nodes, right.right as usize, rng)
                         .or(Some(res))
                 } else {
-                    Self::intersect(ray, valid_t, objects, nodes, right.right as usize)
+                    Self::intersect(ray, valid_t, objects, nodes, right.right as usize, rng)
                 }
             }
             FlattenedBVHNodeImpl::Leaf(leaf) => {
                 let mut res = None;
                 for obj in &objects[leaf.start as usize..leaf.end as usize] {
-                    if let Some(isect) = obj.intersect(ray, valid_t.clone()) {
+                    if let Some(isect) = obj.intersect(ray, valid_t.clone(), rng) {
                         this.dbg_assert_leaf_hit(obj, ray, valid_t, &isect);
                         valid_t.last = isect.t;
                         res = Some(isect);
@@ -286,10 +289,15 @@ impl BVH {
     }
 
     #[allow(unused)]
-    pub fn dbg_intersect_slow(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
+    pub fn dbg_intersect_slow(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
         let mut isect: Option<Intersection> = None;
         for o in &self.objects {
-            if let Some(res) = o.intersect(ray, valid_t) {
+            if let Some(res) = o.intersect(ray, valid_t, rng) {
                 if isect.as_ref().is_none_or(|i| i.t > res.t) {
                     isect = Some(res);
                 }
@@ -304,8 +312,13 @@ impl Object for BVH {
         &self.bbox
     }
 
-    fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
         // return self.dbg_intersect_slow(ray, valid_t);
-        BVHNode::intersect(ray, valid_t, &self.objects, &self.nodes, 0)
+        BVHNode::intersect(ray, valid_t, &self.objects, &self.nodes, 0, rng)
     }
 }

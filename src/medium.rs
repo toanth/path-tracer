@@ -3,10 +3,11 @@ use crate::common::{Float, Interval, LOG2_E};
 use crate::geo::{AABB, Normal, UNIVERSE, Uv, VecExtensions};
 use crate::intersection::Intersection;
 use crate::object::Object;
+use crate::rand::RandEngine;
 use crate::ray::Ray;
 use crate::spectrum::Spectrum;
 use crate::texture::{Texture, TextureStore};
-use rand::random;
+use rand::RngExt;
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -51,14 +52,20 @@ impl Object for ConvexConstantMedium {
         &self.boundary.bbox()
     }
 
-    fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
-        let mut isect1 = self.boundary.intersect(ray, UNIVERSE)?;
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
+        let mut isect1 = self.boundary.intersect(ray, UNIVERSE, rng)?;
         let mut isect2 = self.boundary.intersect(
             ray,
             Interval {
                 start: isect1.t + 1e-4,
                 last: Float::INFINITY,
             },
+            rng,
         )?;
         isect1.t = isect1.t.max(valid_t.start);
         isect2.t = isect2.t.min(valid_t.last);
@@ -70,7 +77,7 @@ impl Object for ConvexConstantMedium {
         }
         ray.d.0.dbg_assert_normalized();
         let dist_inside_boundary = isect2.t - isect1.t;
-        let hit_dist = self.neg_inv_density * random::<Float>().log2() / LOG2_E; // TODO: Pass rng
+        let hit_dist = self.neg_inv_density * rng.random::<Float>().log2() / LOG2_E;
         if hit_dist > dist_inside_boundary {
             return None;
         }
@@ -133,14 +140,20 @@ impl Object for ConvexMedium {
         &self.boundary.bbox()
     }
 
-    fn intersect(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
-        let mut isect1 = self.boundary.intersect(ray, UNIVERSE)?;
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        rng: &mut RandEngine,
+    ) -> Option<Intersection<'_>> {
+        let mut isect1 = self.boundary.intersect(ray, UNIVERSE, rng)?;
         let mut isect2 = self.boundary.intersect(
             ray,
             Interval {
                 start: isect1.t + 1e-4,
                 last: Float::INFINITY,
             },
+            rng,
         )?;
         isect1.t = isect1.t.max(valid_t.start);
         isect2.t = isect2.t.min(valid_t.last);
@@ -154,12 +167,12 @@ impl Object for ConvexMedium {
         let dist_inside_boundary = isect2.t - isect1.t;
         let mut hit_dist = 0.;
         loop {
-            let x = random::<Float>();
+            let x = rng.random::<Float>();
             hit_dist += -x.log2() / LOG2_E / 4.;
             if hit_dist > dist_inside_boundary {
                 return None;
             }
-            let y = random::<Float>();
+            let y = rng.random::<Float>();
             let pos = ray.at(isect1.t + hit_dist);
             let uv = isect1.uv + (isect2.uv - isect1.uv) * hit_dist;
             if self.density.value(uv, &pos).0.norm_squared() as Float / 4. > y {

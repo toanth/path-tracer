@@ -2,9 +2,8 @@ use crate::common::{Float, PI, Vec2, Vec3};
 use crate::geo::WorldDir;
 use nalgebra::Unit;
 use rand::RngExt;
-use rand::prelude::ThreadRng;
 
-pub type RandEngine = ThreadRng;
+pub type RandEngine = rand_pcg::Pcg64;
 
 // in [0..1]x[0..1]
 #[derive(Debug, Clone, Copy)]

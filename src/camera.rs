@@ -27,8 +27,6 @@ pub struct RenderOpts {
     pub min_rr_depth: usize,
     /// Number of threads, or `None` to autodetect
     pub num_threads: Option<usize>,
-    /// Random engine to use; allows rendering deterministically
-    pub rng: RandEngine,
 }
 
 impl RenderOpts {
@@ -38,8 +36,6 @@ impl RenderOpts {
             max_depth: 50,
             min_rr_depth: 1,
             num_threads: None,
-            // Use a deterministic seed by default for reproducibility
-            rng: RandEngine::seed_from_u64(42),
         }
     }
 }
@@ -147,8 +143,9 @@ impl Camera {
         let threads = opts.num_threads.unwrap_or(rayon::current_num_threads());
         let num_chunks = row_iter.len() * file_iter.len();
         println!(
-            "Running with {threads} threads, {} samples per pixel. Splitting the image into {num_chunks} chunks",
-            opts.samples_per_pixel
+            "Running with {threads} threads, {0} samples per pixel, {1} pixels. Splitting the image into {num_chunks} chunks",
+            opts.samples_per_pixel,
+            film.width * film.height
         );
         let film = Mutex::new(film);
         row_iter
@@ -172,12 +169,11 @@ impl Camera {
         &self,
         start: PixelCoords,
         scene: &Scene,
-        mut opts: RenderOpts,
+        opts: RenderOpts,
         film: &Mutex<Film>,
         num_chunks: usize,
     ) {
-        opts.rng
-            .advance((start.x + start.y * self.film_size.x) as u128);
+        let mut rng = RandEngine::seed_from_u64((start.x + start.y * self.film_size.x) as u64);
         let filter = self.opts.filter.as_ref();
         let radius = filter.radius() as isize;
         let len = filter.radius_usize() * 2 + TILE_LEN;
@@ -187,7 +183,7 @@ impl Camera {
             let global_y = (start.y + y) as isize - radius;
             for x in 0..len {
                 let global_x = (start.x + x) as isize - radius;
-                let ray_position = Self::lhq_sample(opts.samples_per_pixel, &mut opts.rng);
+                let ray_position = Self::lhq_sample(opts.samples_per_pixel, &mut rng);
                 for offset in ray_position {
                     let x = x as Float + offset.0.x;
                     let y = y as Float + offset.0.y;
@@ -197,11 +193,11 @@ impl Camera {
                         + global_x * self.pixel_delta_u
                         + global_y * self.pixel_delta_v;
                     let dir = WorldDir::from_vec(pixel_start - self.opts.look_from);
-                    let origin = self.sample_ray_origin(&mut opts.rng);
-                    let time = opts.rng.random::<Float>() * self.opts.shutter_open;
+                    let origin = self.sample_ray_origin(&mut rng);
+                    let time = rng.random::<Float>() * self.opts.shutter_open;
                     debug_assert!((0. ..=self.opts.shutter_open).contains(&time));
                     let ray = Ray::new(origin, dir, time);
-                    let sample = renderer.trace(ray, &mut opts.rng);
+                    let sample = renderer.trace(ray, &mut rng);
                     filter.insert(
                         sample,
                         x,

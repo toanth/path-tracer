@@ -554,7 +554,7 @@ fn cornell_smoke() -> Film {
     camera.render(&scene, RenderOpts::new(500))
 }
 
-fn final_scene(image_width: usize, mut render_opts: RenderOpts) -> Res<Film> {
+fn final_scene(image_width: usize, render_opts: RenderOpts, rng: &mut RandEngine) -> Res<Film> {
     let mut scene = Scene::new_with_black_env();
     let ground = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.48, 0.83, 0.53),
@@ -570,7 +570,7 @@ fn final_scene(image_width: usize, mut render_opts: RenderOpts) -> Res<Film> {
             let z0 = -1000.0 + j as Float * w;
             let y0 = 0.0;
             let x1 = x0 + w;
-            let y1 = render_opts.rng.random_range(1. ..=101.);
+            let y1 = rng.random_range(1. ..=101.);
             let z1 = z0 + w;
 
             boxes1.push(Arc::new(make_box(
@@ -662,9 +662,9 @@ fn final_scene(image_width: usize, mut render_opts: RenderOpts) -> Res<Film> {
     let ns = 1000;
     for _ in 0..ns {
         let pos = Pos::new(
-            render_opts.rng.random_range(r.clone()),
-            render_opts.rng.random_range(r.clone()),
-            render_opts.rng.random_range(r.clone()),
+            rng.random_range(r.clone()),
+            rng.random_range(r.clone()),
+            rng.random_range(r.clone()),
         );
         boxes2.push(Arc::new(Sphere::new(pos, 10., white.clone())));
     }
@@ -898,7 +898,7 @@ enum Scenes {
 pub fn main() -> Res<()> {
     let path = Path::new("output.ppm");
     let opt = Scenes::Default;
-    let rng = RandEngine::seed_from_u64(!1);
+    let mut rng = RandEngine::seed_from_u64(!1);
     let film = match opt {
         Scenes::SimpleSpheres => simple_spheres(),
         Scenes::BouncingSpheres => bouncing_spheres(),
@@ -914,10 +914,10 @@ pub fn main() -> Res<()> {
             RenderOpts {
                 samples_per_pixel: 2_000,
                 max_depth: 30,
-                min_rr_depth: 30,
+                min_rr_depth: 1,
                 num_threads: None,
-                rng,
             },
+            &mut rng,
         )?,
         Scenes::EnvMap => env_map()?,
         Scenes::CornellMetal => cornell_metal(),
@@ -925,12 +925,12 @@ pub fn main() -> Res<()> {
         Scenes::Default => final_scene(
             400,
             RenderOpts {
-                samples_per_pixel: 250,
-                max_depth: 4,
-                min_rr_depth: 4,
+                samples_per_pixel: 200,
+                max_depth: 30,
+                min_rr_depth: 1,
                 num_threads: None,
-                rng,
             },
+            &mut rng,
         )?,
     };
     write_ppm(&film, path)?;

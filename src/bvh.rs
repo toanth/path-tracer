@@ -1,16 +1,10 @@
 use crate::common::{Float, Interval, IntervalTrait};
-use crate::geo::AABB;
+use crate::geo::{AABB, Axis};
 use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::rand::RandEngine;
 use crate::ray::Ray;
 use std::sync::Arc;
-
-#[derive(Debug)]
-struct BuildBVHNodeInner {
-    left: Box<BuildBVHNode>,
-    right: Box<BuildBVHNode>,
-}
 
 #[derive(Debug, Copy, Clone)]
 struct BVHNodeLeaf {
@@ -19,24 +13,13 @@ struct BVHNodeLeaf {
 }
 
 #[derive(Debug)]
-enum BuildBVHNodeImpl {
-    Leaf(BVHNodeLeaf),
-    Inner(BuildBVHNodeInner),
-}
-
-#[derive(Debug)]
-struct BuildBVHNode {
-    bbox: AABB,
-    nested: BuildBVHNodeImpl,
-}
-
-#[derive(Debug)]
 struct FlattenedBVHInner {
     right: u32,
+    axis: Axis,
 }
 
 #[derive(Debug)]
-enum FlattenedBVHNodeImpl {
+enum BVHNodeImpl {
     Leaf(BVHNodeLeaf),
     Inner(FlattenedBVHInner),
 }
@@ -44,18 +27,92 @@ enum FlattenedBVHNodeImpl {
 #[derive(Debug)]
 struct BVHNode {
     bbox: AABB,
-    nested: FlattenedBVHNodeImpl,
+    nested: BVHNodeImpl,
 }
 
 const _: () = assert!(size_of::<AABB>() == 6 * size_of::<Float>());
-const _: () = assert!(size_of::<FlattenedBVHNodeImpl>() == 3 * size_of::<u32>()); // TODO: Improve
+const _: () = assert!(size_of::<BVHNodeImpl>() == 3 * size_of::<u32>()); // TODO: Improve
 const _: () =
     assert!(size_of::<usize>() + size_of::<Float>() + size_of::<AABB>() == size_of::<BVHNode>());
 
 const LEAF_SIZE: usize = 4;
 
-impl BuildBVHNode {
-    fn new(objects: &mut [Arc<dyn Object>], offset: u32) -> Self {
+/// Partitions according to the surface area heuristic (SAH)
+// TODO: Doesn't seem to work too well
+fn partition(objects: &mut [Arc<dyn Object>]) -> (usize, Axis) {
+    let bbox = objects
+        .iter()
+        .fold(AABB::invalid(), |bbox, o| bbox.grow_to(o.bbox().center()));
+    debug_assert!(objects.len() > LEAF_SIZE);
+    let axis = bbox.longest_axis();
+    objects.sort_by(|a, b| {
+        a.bbox()
+            .axis(axis)
+            .mid()
+            .total_cmp(&b.bbox().axis(axis).mid())
+    });
+    #[derive(Copy, Clone)]
+    struct BucketInfo {
+        count: usize,
+        bbox: AABB,
+        end_idx: usize,
+    }
+    const NUM_BUCKETS: usize = 12;
+    let mut buckets = [BucketInfo {
+        count: 0,
+        bbox: AABB::invalid(),
+        end_idx: 0,
+    }; NUM_BUCKETS];
+
+    for (i, o) in objects.iter().enumerate() {
+        let b = (bbox.axis(axis).rel_t(o.bbox().axis(axis).mid()) * NUM_BUCKETS as Float) as usize;
+        let b = b.min(NUM_BUCKETS - 1);
+        buckets[b].count += 1;
+        buckets[b].bbox = AABB::bounding(&buckets[b].bbox, o.bbox());
+        buckets[b].end_idx = buckets[b].end_idx.max(i);
+    }
+    // TODO: Prefix and suffix array for O(n) instead of O(n^2) runtime (where n is NUM_BUCKETS) and increase NUM_BUCKETS to smth like 64
+    let f = |buckets: &[BucketInfo]| {
+        buckets
+            .iter()
+            .copied()
+            .reduce(|a, b| BucketInfo {
+                count: a.count + b.count,
+                bbox: AABB::bounding(&a.bbox, &b.bbox),
+                end_idx: a.end_idx,
+            })
+            .unwrap()
+    };
+    debug_assert!(
+        buckets
+            .iter()
+            .map(|b| b.end_idx)
+            .filter(|&i| i != 0)
+            .is_sorted()
+    );
+    let mut min_cost = Float::INFINITY;
+    let mut best_split = 0;
+    for split_after in 0..NUM_BUCKETS - 1 {
+        let left = f(&buckets[..=split_after]);
+        let right = f(&buckets[split_after + 1..]);
+        let cost = left.count as Float * left.bbox.surface_area()
+            + right.count as Float * right.bbox.surface_area();
+        if cost < min_cost {
+            min_cost = cost;
+            best_split = split_after;
+        }
+    }
+    (buckets[best_split].end_idx + 1, axis)
+    // let axis = bbox.longest_axis();
+    // objects.sort_by(&mut |a: &Arc<dyn Object>, b: &Arc<dyn Object>| {
+    //     compare_mid(&a.bbox(), &b.bbox(), axis)
+    // });
+    // let mid = objects.len() / 2;
+    // (mid, axis)
+}
+
+impl BVHNode {
+    fn build(objects: &mut [Arc<dyn Object>], nodes: &mut Vec<Self>, offset: u32) {
         debug_assert!(!objects.is_empty());
         if objects.len() <= LEAF_SIZE {
             let bbox = AABB::for_all(objects);
@@ -64,130 +121,33 @@ impl BuildBVHNode {
                 start: offset,
                 end: offset + objects.len() as u32,
             };
-            BuildBVHNode {
+            nodes.push(Self {
                 bbox,
-                nested: BuildBVHNodeImpl::Leaf(leaf),
-            }
+                nested: BVHNodeImpl::Leaf(leaf),
+            });
         } else {
-            let mid = Self::partition(objects);
-            let left = Self::new(&mut objects[..mid], offset);
-            let right = Self::new(&mut objects[mid..], offset + mid as u32);
-            let bbox = AABB::bounding(&left.bbox, &right.bbox);
-            debug_assert!(objects.iter().all(|o| bbox.includes(o.bbox())));
-            let inner = BuildBVHNodeInner {
-                left: Box::new(left),
-                right: Box::new(right),
+            let (mid, axis) = partition(objects);
+            let i = nodes.len();
+            let this = Self {
+                bbox: AABB::invalid(),
+                nested: BVHNodeImpl::Inner(FlattenedBVHInner {
+                    right: u32::MAX,
+                    axis,
+                }),
             };
-            BuildBVHNode {
-                bbox,
-                nested: BuildBVHNodeImpl::Inner(inner),
-            }
+            nodes.push(this);
+            Self::build(&mut objects[..mid], nodes, offset);
+            let right = nodes.len();
+            let BVHNodeImpl::Inner(inner) = &mut nodes[i].nested else {
+                unreachable!()
+            };
+            inner.right = right as u32;
+            Self::build(&mut objects[mid..], nodes, offset + mid as u32);
+            nodes[i].bbox = AABB::bounding(&nodes[i + 1].bbox, &nodes[right].bbox);
+            debug_assert!(objects.iter().all(|o| nodes[i].bbox.includes(o.bbox())));
         }
     }
 
-    /// Partitions according to the surface area heuristic (SAH)
-    // TODO: Doesn't seem to work too well
-    fn partition(objects: &mut [Arc<dyn Object>]) -> usize {
-        let bbox = objects
-            .iter()
-            .fold(AABB::invalid(), |bbox, o| bbox.grow_to(o.bbox().center()));
-        debug_assert!(objects.len() > LEAF_SIZE);
-        let axis = bbox.longest_axis();
-        objects.sort_by(|a, b| {
-            a.bbox()
-                .axis(axis)
-                .mid()
-                .total_cmp(&b.bbox().axis(axis).mid())
-        });
-        #[derive(Copy, Clone)]
-        struct BucketInfo {
-            count: usize,
-            bbox: AABB,
-            end_idx: usize,
-        }
-        const NUM_BUCKETS: usize = 12;
-        let mut buckets = [BucketInfo {
-            count: 0,
-            bbox: AABB::invalid(),
-            end_idx: 0,
-        }; NUM_BUCKETS];
-
-        for (i, o) in objects.iter().enumerate() {
-            let b =
-                (bbox.axis(axis).rel_t(o.bbox().axis(axis).mid()) * NUM_BUCKETS as Float) as usize;
-            let b = b.min(NUM_BUCKETS - 1);
-            buckets[b].count += 1;
-            buckets[b].bbox = AABB::bounding(&buckets[b].bbox, o.bbox());
-            buckets[b].end_idx = buckets[b].end_idx.max(i);
-        }
-        // TODO: Prefix and suffix array for O(n) instead of O(n^2) runtime (where n is NUM_BUCKETS) and increase NUM_BUCKETS to smth like 64
-        let f = |buckets: &[BucketInfo]| {
-            buckets
-                .iter()
-                .copied()
-                .reduce(|a, b| BucketInfo {
-                    count: a.count + b.count,
-                    bbox: AABB::bounding(&a.bbox, &b.bbox),
-                    end_idx: a.end_idx,
-                })
-                .unwrap()
-        };
-        debug_assert!(
-            buckets
-                .iter()
-                .map(|b| b.end_idx)
-                .filter(|&i| i != 0)
-                .is_sorted()
-        );
-        let mut min_cost = Float::INFINITY;
-        let mut best_split = 0;
-        for split_after in 0..NUM_BUCKETS - 1 {
-            let left = f(&buckets[..=split_after]);
-            let right = f(&buckets[split_after + 1..]);
-            let cost = left.count as Float * left.bbox.surface_area()
-                + right.count as Float * right.bbox.surface_area();
-            if cost < min_cost {
-                min_cost = cost;
-                best_split = split_after;
-            }
-        }
-        buckets[best_split].end_idx + 1
-        // let axis = bbox.longest_axis();
-        // objects.sort_by(&mut |a: &Arc<dyn Object>, b: &Arc<dyn Object>| {
-        //     compare_mid(&a.bbox(), &b.bbox(), axis)
-        // });
-        // let mid = objects.len() / 2;
-        // mid
-    }
-
-    fn flatten(&self, arr: &mut Vec<BVHNode>) {
-        match &self.nested {
-            &BuildBVHNodeImpl::Leaf(leaf) => arr.push(BVHNode {
-                bbox: self.bbox,
-                nested: FlattenedBVHNodeImpl::Leaf(leaf),
-            }),
-            BuildBVHNodeImpl::Inner(inner) => {
-                let idx = arr.len();
-                let node = BVHNode {
-                    bbox: self.bbox,
-                    nested: FlattenedBVHNodeImpl::Inner(FlattenedBVHInner { right: u32::MAX }),
-                };
-                arr.push(node);
-                inner.left.flatten(arr);
-                let right = arr.len() as u32;
-                match &mut arr[idx].nested {
-                    FlattenedBVHNodeImpl::Leaf(_) => unreachable!(),
-                    FlattenedBVHNodeImpl::Inner(inner) => {
-                        inner.right = right;
-                    }
-                }
-                inner.right.flatten(arr);
-            }
-        }
-    }
-}
-
-impl BVHNode {
     fn intersect<'a>(
         ray: &Ray,
         mut valid_t: Interval,
@@ -201,7 +161,7 @@ impl BVHNode {
             return None;
         }
         match &this.nested {
-            FlattenedBVHNodeImpl::Inner(right) => {
+            BVHNodeImpl::Inner(right) => {
                 let left = idx + 1;
                 if let Some(res) = Self::intersect(ray, valid_t.clone(), objects, nodes, left, rng)
                 {
@@ -213,7 +173,7 @@ impl BVHNode {
                     Self::intersect(ray, valid_t, objects, nodes, right.right as usize, rng)
                 }
             }
-            FlattenedBVHNodeImpl::Leaf(leaf) => {
+            BVHNodeImpl::Leaf(leaf) => {
                 let mut res = None;
                 for obj in &objects[leaf.start as usize..leaf.end as usize] {
                     if let Some(isect) = obj.intersect(ray, valid_t.clone(), rng) {
@@ -263,13 +223,15 @@ pub struct BVH {
 impl BVH {
     pub fn new(mut objects: Vec<Arc<dyn Object>>) -> Self {
         assert!(objects.len() < u32::MAX as usize);
-        let root = BuildBVHNode::new(&mut objects, 0);
-        for o in &objects {
-            debug_assert!(root.bbox.includes(o.bbox()));
-        }
-        let bbox = root.bbox;
+        // let root = BuildBVHNode::new(&mut objects, 0);
+        // let bbox = root.bbox;
         let mut nodes = vec![];
-        root.flatten(&mut nodes);
+        BVHNode::build(&mut objects, &mut nodes, 0);
+        let bbox = nodes.get(0).map(|n| n.bbox).unwrap_or(AABB::invalid());
+        for o in &objects {
+            debug_assert!(bbox.includes(o.bbox()));
+        }
+        // root.flatten(&mut nodes);
         Self {
             objects,
             nodes,
@@ -282,7 +244,7 @@ impl BVH {
             objects: Vec::new(),
             nodes: vec![BVHNode {
                 bbox: AABB::invalid(),
-                nested: FlattenedBVHNodeImpl::Leaf(BVHNodeLeaf { start: 0, end: 0 }),
+                nested: BVHNodeImpl::Leaf(BVHNodeLeaf { start: 0, end: 0 }),
             }],
             bbox: AABB::invalid(),
         }

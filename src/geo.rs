@@ -358,11 +358,9 @@ impl AABB {
         let t_max = Vec3::new(t0.x.max(t1.x), t0.y.max(t1.y), t0.z.max(t1.z));
         // see <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#ConservativeRayndashBoundsIntersections>
         // t_max *= 1. + 2. * gamma(3);
-        let t_min = t_min.max();
-        let t_max = t_max.min();
-        // t_max *= 1. + 2. * gamma(3);
-        let t = if t_min <= 0. { t_max } else { t_min };
-        t_min <= t_max && t <= ray_t.last
+        let t_min = t_min.max().max(ray_t.start);
+        let t_max = t_max.min().min(ray_t.last);
+        t_min <= t_max
     }
 }
 

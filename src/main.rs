@@ -897,7 +897,7 @@ enum Scenes {
 
 pub fn main() -> Res<()> {
     let path = Path::new("output.ppm");
-    let opt = Scenes::BouncingSpheres;
+    let opt = Scenes::Default;
     let rng = RandEngine::seed_from_u64(!1);
     let film = match opt {
         Scenes::SimpleSpheres => simple_spheres(),

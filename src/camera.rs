@@ -1,6 +1,6 @@
 use crate::common::{Float, PI, Vec2, Vec3, degrees_to_radians};
 use crate::film::{Film, TILE_LEN};
-use crate::filter::{Filter, GaussFilter};
+use crate::filter::{Filter, FilterTrait, GaussFilter};
 use crate::geo::{Pos, WorldDir};
 use crate::rand::{RandEngine, SquareSample, sample_disc};
 use crate::ray::Ray;
@@ -51,10 +51,10 @@ impl RenderOpts {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CameraOpts {
     pub film_size: PixelCoords,
-    pub filter: Arc<dyn Filter>,
+    pub filter: Filter,
     pub defocus_angle: Float,
     pub focus_dist: Float,
     pub vfov: Float,
@@ -111,7 +111,7 @@ impl Default for CameraOpts {
     fn default() -> Self {
         Self {
             film_size: PixelCoords { x: 400, y: 225 },
-            filter: Arc::new(GaussFilter::new(1., 1.0)),
+            filter: Filter::Gauss(GaussFilter::new(1., 1.0)),
             defocus_angle: 0.,
             focus_dist: 10.,
             look_from: Pos::origin(),
@@ -124,7 +124,7 @@ impl Default for CameraOpts {
     }
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct PixelCoords {
     pub x: usize,
     pub y: usize,
@@ -276,7 +276,7 @@ impl Camera {
             return;
         }
         let mut rng = RandEngine::seed_from_u64((start.x + start.y * self.opts.film_size.x) as u64);
-        let filter = self.opts.filter.as_ref();
+        let filter = &self.opts.filter;
         let radius = filter.radius() as isize;
         let len = filter.radius_usize() * 2 + TILE_LEN;
         let mut tile = vec![(Spectrum::black(), 0.); len * len];

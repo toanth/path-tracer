@@ -1,6 +1,6 @@
 use crate::common::float64::Float;
 use crate::spectrum::{Spectrum, WaveLenCnt};
-use image::{Rgb, Rgb32FImage, Rgba, RgbaImage};
+use image::{Rgb, Rgb32FImage, RgbImage, Rgba, RgbaImage};
 
 pub const TILE_LEN: usize = 16;
 
@@ -72,6 +72,18 @@ impl Film {
                 let [r, g, b] = self.pixel_normalized(x, y).to_rgb().to_u8s();
                 let rgba = Rgba([r, g, b, 255]);
                 img.put_pixel(x as u32, y as u32, rgba);
+            }
+        }
+        img
+    }
+
+    pub fn to_rgb_image(&self) -> RgbImage {
+        let mut img = RgbImage::new(self.width as u32, self.height as u32);
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let [r, g, b] = self.pixel_normalized(x, y).to_rgb().to_u8s();
+                let rgb = Rgb([r, g, b]);
+                img.put_pixel(x as u32, y as u32, rgb);
             }
         }
         img

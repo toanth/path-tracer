@@ -55,7 +55,7 @@ impl Div<Float> for WorldVec {
 pub struct RelVec(pub Vec3);
 
 /// Direction in world coordinates, with L2 norm 1
-#[derive(Debug, Copy, Clone, Neg)]
+#[derive(Debug, Copy, Clone, Neg, PartialEq)]
 pub struct WorldDir(pub Unit<Vec3>);
 
 impl Deref for WorldDir {

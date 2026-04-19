@@ -1,8 +1,13 @@
 use crate::camera::{Camera, CameraOpts, RenderOpts};
 use crate::common::{Res, Vec3};
+use crate::export::{write_image, write_ppm};
 use crate::{RenderJob, Scenes, select_scene};
 use eframe::{Frame, egui};
-use egui::{ColorImage, ComboBox, Image, Key, ProgressBar, ScrollArea, Slider, Ui, Widget};
+use egui::{
+    Button, ColorImage, ComboBox, Image, Key, Label, Panel, ProgressBar, ScrollArea, Slider, Ui,
+    Widget,
+};
+use egui_file_dialog::FileDialog;
 use std::sync::atomic::Ordering::Relaxed;
 use std::thread;
 use std::thread::JoinHandle;
@@ -16,9 +21,11 @@ struct Gui {
     scene: Scenes,
     last_scene: Scenes,
     job: RenderJob,
+    original_camera: CameraOpts,
     texture: egui::TextureHandle,
     render_start: Instant,
     elapsed: Option<Duration>,
+    file_dialog: FileDialog,
 }
 
 impl Gui {
@@ -31,6 +38,19 @@ impl Gui {
             ColorImage::example(),
             egui::TextureOptions::NEAREST,
         );
+        let original_camera = job.camera.opts().clone();
+        let file_dialog = FileDialog::default()
+            .default_file_name("output.png")
+            .add_save_extension("BMP", "bmp")
+            .add_save_extension("EXR", "exr")
+            .add_save_extension("GIF", "gif")
+            .add_save_extension("HDR", "hdr")
+            .add_save_extension("JPG", "jpg")
+            .add_save_extension("JPEG", "jpeg")
+            .add_save_extension("PNG", "png")
+            .add_save_extension("PPM", "ppm")
+            .add_save_extension("TGA", "tga")
+            .add_save_extension("WebP", "webp");
         let res = Self {
             request_close: false,
             close: false,
@@ -38,9 +58,11 @@ impl Gui {
             scene,
             last_scene: scene,
             job,
+            original_camera,
             texture,
             render_start: Instant::now(),
             elapsed: None,
+            file_dialog,
         };
         Ok(res)
     }
@@ -48,6 +70,7 @@ impl Gui {
     fn start_render_scene(&mut self, scene: Scenes) -> Res<JoinHandle<()>> {
         self.job.camera.stop.store(true, Relaxed);
         self.job = select_scene(scene)?;
+        self.original_camera = self.cam_opts().clone();
         self.start_render()
     }
 
@@ -64,6 +87,11 @@ impl Gui {
 
     fn text(&mut self, ui: &mut Ui) {
         ui.vertical(|ui| {
+            if ui.button("Reset Camera").clicked() && *self.cam_opts() != self.original_camera {
+                self.job.camera.stop.store(true, Relaxed);
+                self.job.camera = Camera::new(self.original_camera.clone());
+                self.start_render().unwrap();
+            }
             ui.label(format!(
                 "Resolution: {0}x{1}",
                 self.cam_opts().film_size.x,
@@ -80,6 +108,11 @@ impl Gui {
             ui.label(format!("Field of View: {:.0}", self.cam_opts().vfov));
             ui.label(format!("Motion Blur: {:.1}", self.cam_opts().shutter_open));
             ui.label(format!("Focus Distance: {:.1}", self.cam_opts().focus_dist));
+            ui.label(format!(
+                "Defocus Angle: {:.1}",
+                self.cam_opts().defocus_angle
+            ));
+            ui.label(format!("Filter: {}", self.cam_opts().filter.name()));
 
             ui.separator();
 
@@ -190,25 +223,35 @@ impl Gui {
     }
 
     fn handle_camera(&mut self, ui: &mut Ui) {
+        if ui.text_edit_focused() || ui.input(|i| i.modifiers.ctrl) {
+            return;
+        }
+        let s = if ui.input(|i| i.modifiers.shift) {
+            4.
+        } else if ui.input(|i| i.modifiers.alt) {
+            0.25
+        } else {
+            1.
+        };
         let actions = [
-            (Key::W, Self::move_cam(Vec3::new(0., 0., 1.))),
-            (Key::ArrowUp, Self::move_cam(Vec3::new(0., 0., 1.))),
-            (Key::S, Self::move_cam(Vec3::new(0., 0., -1.))),
-            (Key::ArrowDown, Self::move_cam(Vec3::new(0., 0., -1.))),
-            (Key::A, Self::move_cam(Vec3::new(-1., 0., 0.))),
-            (Key::ArrowLeft, Self::move_cam(Vec3::new(-1., 0., 0.))),
-            (Key::D, Self::move_cam(Vec3::new(1., 0., 0.))),
-            (Key::ArrowRight, Self::move_cam(Vec3::new(1., 0., 0.))),
-            (Key::Q, Self::move_cam(Vec3::new(0., 1., 0.))),
-            (Key::PageUp, Self::move_cam(Vec3::new(0., 1., 0.))),
-            (Key::E, Self::move_cam(Vec3::new(0., -1., 0.))),
-            (Key::PageDown, Self::move_cam(Vec3::new(0., -1., 0.))),
-            (Key::Z, Self::rotate_cam(-Vec3::y())),
-            (Key::X, Self::rotate_cam(Vec3::y())),
-            (Key::R, Self::rotate_cam(-Vec3::x())),
-            (Key::F, Self::rotate_cam(Vec3::x())),
-            (Key::C, Self::rotate_cam(Vec3::z())),
-            (Key::V, Self::rotate_cam(-Vec3::z())),
+            (Key::W, Self::move_cam(s * Vec3::new(0., 0., 1.))),
+            (Key::ArrowUp, Self::move_cam(s * Vec3::new(0., 0., 1.))),
+            (Key::S, Self::move_cam(s * Vec3::new(0., 0., -1.))),
+            (Key::ArrowDown, Self::move_cam(s * Vec3::new(0., 0., -1.))),
+            (Key::A, Self::move_cam(s * Vec3::new(-1., 0., 0.))),
+            (Key::ArrowLeft, Self::move_cam(s * Vec3::new(-1., 0., 0.))),
+            (Key::D, Self::move_cam(s * Vec3::new(1., 0., 0.))),
+            (Key::ArrowRight, Self::move_cam(s * Vec3::new(1., 0., 0.))),
+            (Key::Q, Self::move_cam(s * Vec3::new(0., 1., 0.))),
+            (Key::PageUp, Self::move_cam(s * Vec3::new(0., 1., 0.))),
+            (Key::E, Self::move_cam(s * Vec3::new(0., -1., 0.))),
+            (Key::PageDown, Self::move_cam(s * Vec3::new(0., -1., 0.))),
+            (Key::Z, Self::rotate_cam(s * -Vec3::y())),
+            (Key::X, Self::rotate_cam(s * Vec3::y())),
+            (Key::R, Self::rotate_cam(s * -Vec3::x())),
+            (Key::F, Self::rotate_cam(s * Vec3::x())),
+            (Key::C, Self::rotate_cam(s * Vec3::z())),
+            (Key::V, Self::rotate_cam(s * -Vec3::z())),
         ];
         for (key, cmd) in &actions {
             if ui.input(|i| i.key_pressed(*key)) {
@@ -223,7 +266,42 @@ impl Gui {
 impl eframe::App for Gui {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
         egui::CentralPanel::default().show_inside(ui, |ui| {
-            ui.heading("Ray Tracer");
+            Panel::top("top bar").show_inside(ui, |ui| {
+                egui::MenuBar::new().ui(ui, |ui| {
+                    ui.menu_button("File", |ui| {
+                        if ui
+                            .add_enabled(self.elapsed.is_some(), Button::new("Save"))
+                            .clicked()
+                        {
+                            let film = self.job.camera.film.lock().unwrap();
+                            let path = std::path::Path::new("output.ppm");
+                            if let Err(e) = write_ppm(&*film, path) {
+                                self.error = Some(e.to_string());
+                            }
+                        }
+                        if ui
+                            .add_enabled(self.elapsed.is_some(), Button::new("Save As"))
+                            .clicked()
+                        {
+                            self.file_dialog.save_file();
+                        }
+                        if ui.button("Quit").clicked() {
+                            self.request_close = true;
+                        }
+                    })
+                });
+            });
+            if ui.input(|ui| ui.modifiers.ctrl && ui.key_pressed(Key::S)) {
+                self.file_dialog.save_file();
+            }
+
+            self.file_dialog.update(ui);
+            if let Some(path) = self.file_dialog.take_picked() {
+                let film = self.job.camera.film.lock().unwrap();
+                if let Err(e) = write_image(&*film, &path) {
+                    self.error = Some(e.to_string());
+                }
+            }
 
             self.handle_camera(ui);
 
@@ -236,17 +314,17 @@ impl eframe::App for Gui {
                 });
             if self.scene != self.last_scene {
                 if let Err(err) = self.start_render_scene(self.scene) {
-                    self.error = Some(err.to_string());
+                    self.error = Some(format!("Couldn't load {0}: {err}", self.scene));
                 }
                 self.last_scene = self.scene;
             }
             if let Some(err) = self.error.clone() {
-                egui::Window::new("Failed to open scene")
+                egui::Window::new("Error")
                     .resizable(false)
                     .collapsible(false)
                     .show(ui.ctx(), |ui| {
                         ScrollArea::vertical().show(ui, |ui| {
-                            ui.label(format!("Couldn't load {0}: {err}", self.scene));
+                            ui.label(err);
                         });
                         if ui.button("Ok").clicked() || ui.input(|i| i.key_pressed(Key::Enter)) {
                             self.error = None;
@@ -261,9 +339,13 @@ impl eframe::App for Gui {
                         [img.width() as _, img.height() as _],
                         &img,
                     );
-                    let w = img.width();
-                    self.texture.set(img, egui::TextureOptions::NEAREST);
+                    let ratio = img.width() as f32 / img.height() as f32;
+                    self.texture.set(img, egui::TextureOptions::LINEAR);
                     let img = Image::new(&self.texture);
+                    let window_size = ui.content_rect();
+                    let mut img_size = (egui::Vec2::new(window_size.width(), window_size.height()) - egui::Vec2::new(250., 100.)) * 0.9;
+                    img_size.x = img_size.x.min(img_size.y * ratio);
+                    let img = img.maintain_aspect_ratio(true).fit_to_exact_size(img_size);
                     ui.add(img);
                     ui.request_repaint_after(Duration::from_millis(200));
 
@@ -273,11 +355,11 @@ impl eframe::App for Gui {
                             / total_samples as f64) as f32,
                     )
                     .show_percentage()
-                    .desired_width(w as f32)
+                    .desired_width(img_size.x)
                     .ui(ui);
 
                     if !self.request_close {
-                        ui.label("press escape to close");
+                        ui.label("WASDQE or arrow keys, page up/down to move\nZXCVFR to rotate\nShift / Alt to go faster / slower");
                     }
                 });
 

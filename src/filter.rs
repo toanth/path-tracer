@@ -2,7 +2,38 @@ use crate::common::{Float, Vec2};
 use crate::spectrum::{Spectrum, WaveLenCnt};
 use std::fmt::Debug;
 
-pub trait Filter: Debug + Send + Sync {
+#[derive(Debug, Clone, PartialEq)]
+pub enum Filter {
+    Box(BoxFilter),
+    Gauss(GaussFilter),
+}
+
+impl FilterTrait for Filter {
+    fn radius(&self) -> Float {
+        match self {
+            Filter::Box(filter) => filter.radius(),
+            Filter::Gauss(filter) => filter.radius(),
+        }
+    }
+
+    fn eval(&self, p: Vec2) -> Float {
+        match self {
+            Filter::Box(filter) => filter.eval(p),
+            Filter::Gauss(filter) => filter.eval(p),
+        }
+    }
+}
+
+impl Filter {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Filter::Box(_) => "Box",
+            Filter::Gauss(_) => "Gauss",
+        }
+    }
+}
+
+pub trait FilterTrait: Debug + Send + Sync {
     fn radius(&self) -> Float;
     fn radius_usize(&self) -> usize {
         self.radius().ceil() as usize
@@ -44,12 +75,12 @@ pub trait Filter: Debug + Send + Sync {
 }
 
 #[allow(unused)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub struct BoxFilter {
     pub radius: Float,
 }
 
-impl Filter for BoxFilter {
+impl FilterTrait for BoxFilter {
     fn radius(&self) -> Float {
         self.radius
     }
@@ -63,7 +94,7 @@ impl Filter for BoxFilter {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub struct GaussFilter {
     pub radius: Float,
     alpha: Float,
@@ -87,7 +118,7 @@ impl Default for GaussFilter {
     }
 }
 
-impl Filter for GaussFilter {
+impl FilterTrait for GaussFilter {
     fn radius(&self) -> Float {
         self.radius
     }

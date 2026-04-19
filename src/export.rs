@@ -7,7 +7,16 @@ use std::io::Write;
 use std::path::Path;
 
 pub fn write_image(image: &Film, output_file: &Path) -> ImageResult<()> {
-    image.to_rgba_float_image().save(output_file)
+    // not all image formats support all buffers, but they don't really specify which they support?
+    // so we just try all in turn, starting with the least lossy
+    if let Err(e) = image.to_rgba_float_image().save(output_file) {
+        if image.to_rgba_image().save(output_file).is_err() {
+            if image.to_rgb_image().save(output_file).is_err() {
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn write_ppm(image: &Film, output_file: &Path) -> Res<()> {

@@ -16,9 +16,10 @@ debug-assertions = true
 
 [dependencies]
 nalgebra = "0.34"
-image = "0.25"
+image = { version = "0.25", features = ["default-formats"] }
 egui = "0.34"
 eframe = "0.34"
+egui-file-dialog = "0.13"
 rand = "0.10"
 rand_pcg = "0.10"
 anyhow = "1.0"

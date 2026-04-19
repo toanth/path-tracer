@@ -3,6 +3,12 @@
 *.hdr
 *.png
 *.jpg
+*.jpeg
+*.exr
+*.webp
+*.tga
+*.tiff
+*.bmp
 images/
 *.out
 .idea/

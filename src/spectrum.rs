@@ -247,16 +247,24 @@ impl RGBCol {
         self.z
     }
 
+    fn value_to_byte(count: WaveLenCnt) -> u8 {
+        (linear_to_gamma(count).clamp(0., 1.) * 255.) as u8
+    }
+
     pub fn r_byte(&self) -> u8 {
-        (linear_to_gamma(self.x).clamp(0., 1.) * 255.) as u8
+        Self::value_to_byte(self.x)
     }
 
     pub fn g_byte(&self) -> u8 {
-        (linear_to_gamma(self.y).clamp(0., 1.) * 255.) as u8
+        Self::value_to_byte(self.y)
     }
 
     pub fn b_byte(&self) -> u8 {
-        (linear_to_gamma(self.z).clamp(0., 1.) * 255.) as u8
+        Self::value_to_byte(self.z)
+    }
+
+    pub fn to_u8s(&self) -> [u8; 3] {
+        self.data.0[0].map(|v| Self::value_to_byte(v))
     }
 }
 

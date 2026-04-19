@@ -9,6 +9,7 @@ mod export;
 mod film;
 mod filter;
 mod geo;
+mod gui;
 mod image;
 mod instance;
 mod intersection;
@@ -30,97 +31,64 @@ use crate::bsdf::{Bsdf, Dielectric, DiffuseLight, Lambertian, Metal};
 use crate::camera::{Camera, CameraOpts, RenderOpts};
 use crate::common::{Degree, Float, Res, Vec3};
 use crate::export::write_ppm;
-// use eframe::{Frame, egui};
-// use egui::{ColorImage, Context, ImageSource, Key, Ui};
 use crate::film::Film;
 use crate::geo::{Pos, WorldDir, WorldVec};
+use crate::gui::gui;
 use crate::instance::Instance;
 use crate::medium::ConvexConstantMedium;
 use crate::object::{EnvMap, ObjList, Object, Rotate, Translate};
 use crate::quad::{Quad, make_box};
-// use eframe::{Frame, egui};
-// use egui::{ColorImage, Context, ImageSource, Key, Ui};
 use crate::rand::RandEngine;
 use crate::scene::Scene;
 use crate::sphere::Sphere;
 use crate::texture::{CheckerTexture, ImageTexture, NoiseTexture};
 use ::rand::{RngExt, SeedableRng};
+use derive_more::Display;
+use itertools::Itertools;
 use spectrum::Spectrum;
+use std::env::args;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::Arc;
-//
-// type EguiImage = egui::Image<'static>;
-//
-// struct Gui {
-//     request_close: bool,
-//     image_buf: Image,
-//     displayed_image: EguiImage,
-// } // empty
-//
-// // fn to_retained_image(img: &Image) -> EguiImage {
-// //     let color_img = ColorImage::from_rgba_unmultiplied(
-// //         [img.width, img.height],
-// //         img.to_rgba_u8_image().as_raw().as_slice(),
-// //     );
-// //     EguiImage::from_color_image("black_image", color_img)
-// // }
-//
-// impl Default for Gui {
-//     fn default() -> Self {
-//         let img = Image::new(500, 500);
-//         Gui {
-//             request_close: false,
-//             image_buf: img.clone(),
-//             // displayed_image: RetainedImage::from_color_image("empty", img.to_rgba_image()),
-//             displayed_image: to_retained_image(&img),
-//         }
-//     }
-// }
-//
-// impl eframe::App for Gui {
-//     fn update(&mut self, ctx: &Context, frame: &mut Frame) {
-//         egui::CentralPanel::default().show(ctx, |ui| {
-//             ui.heading("Ray Tracer");
-//             if ctx.input(|i| i.key_pressed(Key::Escape)) {
-//                 self.request_close = true;
-//             }
-//             self.displayed_image = to_retained_image(&self.image_buf);
-//             self.displayed_image.show(ui);
-//             let x = get_default_rng().gen_range(0..self.image_buf.width);
-//             let y = get_default_rng().gen_range(0..self.image_buf.height);
-//             self.image_buf.add_sample_times_weight(
-//                 x,
-//                 y,
-//                 if x > y {
-//                     Color::white()
-//                 } else {
-//                     Color::from_rgb(0.0, 1.0, 1.0)
-//                 },
-//                 0.5,
-//             );
-//         });
-//
-//         if self.request_close {
-//             egui::Window::new("Do you really want to quit?")
-//                 .collapsible(false)
-//                 .resizable(false)
-//                 .show(ctx, |ui| {
-//                     ui.horizontal(|ui| {
-//                         if ui.button("Cancel").clicked() {
-//                             self.request_close = false;
-//                         }
-//                         if ui.button("Ok").clicked() {
-//                             frame.close();
-//                         }
-//                     });
-//                 });
-//         }
-//     }
-// fn ui(&mut self, _: &mut Ui, _: &mut Frame) { todo!() }
-// }
+use strum_macros::EnumIter;
 
-fn simple_spheres() -> Film {
+#[derive(Debug)]
+pub struct RenderJob {
+    pub scene: Scene,
+    pub camera: Camera,
+    pub render_opts: RenderOpts,
+}
+
+impl RenderJob {
+    fn render(&self) -> Film {
+        self.camera.render(&self.scene, self.render_opts)
+    }
+    fn do_render(&self) {
+        self.camera.do_render(&self.scene, self.render_opts);
+    }
+}
+
+// based on the ray tracing in one weekend series
+#[allow(unused)]
+#[derive(Debug, Display, Copy, Clone, Eq, PartialEq, EnumIter)]
+enum Scenes {
+    SimpleSpheres,
+    BouncingSpheres,
+    CheckeredSpheres,
+    Earth,
+    PerlinSpheres,
+    Quads,
+    SimpleLight,
+    CornellBox,
+    CornellSmoke,
+    NextWeek,
+    EnvMap,
+    CornellMetal,
+    CornellSphere,
+    Default,
+}
+
+fn simple_spheres() -> RenderJob {
     let mut scene = Scene::default();
     let ground_material = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.8, 0.8, 0.0),
@@ -151,10 +119,14 @@ fn simple_spheres() -> Film {
     opts.defocus_angle = 4.;
     opts.focus_dist = 3.4;
     let camera = Camera::new(400, 16. / 9., opts);
-    camera.render(&scene, RenderOpts::new(100))
+    RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(100),
+    }
 }
 
-fn bouncing_spheres() -> Film {
+fn bouncing_spheres() -> RenderJob {
     let mut scene = Scene::default();
     let mut rng = RandEngine::seed_from_u64(123);
 
@@ -228,10 +200,14 @@ fn bouncing_spheres() -> Film {
     let mut opts = RenderOpts::new(500);
     opts.num_threads = Some(1);
 
-    camera.render(&scene, opts)
+    RenderJob {
+        scene,
+        camera,
+        render_opts: opts,
+    }
 }
 
-fn checkered_spheres() -> Film {
+fn checkered_spheres() -> RenderJob {
     let mut scene = Scene::default();
     let checker = Bsdf::Lambertian(Lambertian::new(CheckerTexture::new_for_colors(
         Spectrum::from_rgb(0.2, 0.3, 0.1),
@@ -249,10 +225,14 @@ fn checkered_spheres() -> Film {
     opts.vup = WorldDir::normalize(0., 1., 0.);
     opts.defocus_angle = 0.;
     let camera = Camera::new(400, 16. / 9., opts);
-    camera.render(&scene, RenderOpts::new(100))
+    RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(100),
+    }
 }
 
-fn earth() -> Res<Film> {
+fn earth() -> Res<RenderJob> {
     let mut scene = Scene::default();
     let earth = ImageTexture::new(
         PathBuf::from_str("images/earthmap.jpg")?,
@@ -267,10 +247,14 @@ fn earth() -> Res<Film> {
     opts.look_from = Pos::new(0., 0., 12.);
     opts.look_at = Pos::new(0., 0., 0.);
     let camera = Camera::new(400, 16. / 9., opts);
-    Ok(camera.render(&scene, RenderOpts::new(100)))
+    Ok(RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(100),
+    })
 }
 
-fn perlin_spheres() -> Film {
+fn perlin_spheres() -> RenderJob {
     let mut scene = Scene::default();
     let mut rng = RandEngine::seed_from_u64(999);
     let perlin = Arc::new(NoiseTexture::new(4., &mut rng));
@@ -283,10 +267,14 @@ fn perlin_spheres() -> Film {
     opts.look_from = Pos::new(13., 2., 3.);
     opts.look_at = Pos::new(0., 0., 0.);
     let camera = Camera::new(400, 16. / 9., opts);
-    camera.render(&scene, RenderOpts::new(100))
+    RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(100),
+    }
 }
 
-fn quads() -> Film {
+fn quads() -> RenderJob {
     let mut scene = Scene::default();
     let left_red = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(1., 0.2, 0.2),
@@ -345,10 +333,14 @@ fn quads() -> Film {
     opts.look_from = Pos::new(0., 0., 9.);
     opts.look_at = Pos::new(0., 0., 0.);
     let camera = Camera::new(400, 1., opts);
-    camera.render(&scene, RenderOpts::new(100))
+    RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(100),
+    }
 }
 
-fn simple_light() -> Film {
+fn simple_light() -> RenderJob {
     let mut scene = Scene::default();
     let pertext = Arc::new(NoiseTexture::new(4., &mut RandEngine::seed_from_u64(0)));
     let pertext = Bsdf::Lambertian(Lambertian::new(pertext));
@@ -377,10 +369,14 @@ fn simple_light() -> Film {
     opts.look_from = Pos::new(26., 3., 6.);
     opts.look_at = Pos::new(0., 2., 0.);
     let camera = Camera::new(400, 16. / 9., opts);
-    camera.render(&scene, RenderOpts::new(100))
+    RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(100),
+    }
 }
 
-fn cornell_box() -> Film {
+fn cornell_box() -> RenderJob {
     let mut scene = Scene::default();
 
     let red = Bsdf::Lambertian(Lambertian::new_with_color(
@@ -462,10 +458,14 @@ fn cornell_box() -> Film {
     opts.look_from = Pos::new(278., 278., -800.);
     opts.look_at = Pos::new(278., 278., 0.);
     let camera = Camera::new(600, 1., opts);
-    camera.render(&scene, RenderOpts::new(1000))
+    RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(1000),
+    }
 }
 
-fn cornell_smoke() -> Film {
+fn cornell_smoke() -> RenderJob {
     let mut scene = Scene::default();
 
     let red = Bsdf::Lambertian(Lambertian::new_with_color(
@@ -551,10 +551,18 @@ fn cornell_smoke() -> Film {
     opts.look_from = Pos::new(278., 278., -800.);
     opts.look_at = Pos::new(278., 278., 0.);
     let camera = Camera::new(600, 1., opts);
-    camera.render(&scene, RenderOpts::new(500))
+    RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(500),
+    }
 }
 
-fn final_scene(image_width: usize, render_opts: RenderOpts, rng: &mut RandEngine) -> Res<Film> {
+fn final_scene(
+    image_width: usize,
+    render_opts: RenderOpts,
+    rng: &mut RandEngine,
+) -> Res<RenderJob> {
     let mut scene = Scene::new_with_black_env();
     let ground = Bsdf::Lambertian(Lambertian::new_with_color(
         Spectrum::from_rgb(0.48, 0.83, 0.53),
@@ -681,10 +689,14 @@ fn final_scene(image_width: usize, render_opts: RenderOpts, rng: &mut RandEngine
     opts.look_at = Pos::new(278., 278., 0.);
     opts.shutter_open = 0.8;
     let camera = Camera::new(image_width, 1., opts);
-    Ok(camera.render(&scene, render_opts))
+    Ok(RenderJob {
+        scene,
+        camera,
+        render_opts,
+    })
 }
 
-pub fn env_map() -> Res<Film> {
+pub fn env_map() -> Res<RenderJob> {
     let mut scene = Scene::default();
     let texture = ImageTexture::new(
         PathBuf::from_str("images/stpeters_probe.hdr")?,
@@ -696,10 +708,14 @@ pub fn env_map() -> Res<Film> {
     scene.add(sphere);
     scene.finish();
     let camera = Camera::new(400, 1., CameraOpts::default());
-    Ok(camera.render(&scene, RenderOpts::new(100)))
+    Ok(RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(100),
+    })
 }
 
-fn cornell_metal() -> Film {
+fn cornell_metal() -> RenderJob {
     let mut scene = Scene::default();
 
     let red = Bsdf::Lambertian(Lambertian::new_with_color(
@@ -784,10 +800,14 @@ fn cornell_metal() -> Film {
     opts.look_from = Pos::new(278., 278., -800.);
     opts.look_at = Pos::new(278., 278., 0.);
     let camera = Camera::new(600, 1., opts);
-    camera.render(&scene, RenderOpts::new(1000))
+    RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(1000),
+    }
 }
 
-fn cornell_sphere() -> Film {
+fn cornell_sphere() -> RenderJob {
     let mut scene = Scene::default();
 
     let red = Bsdf::Lambertian(Lambertian::new_with_color(
@@ -874,32 +894,16 @@ fn cornell_sphere() -> Film {
     opts.look_from = Pos::new(278., 278., -800.);
     opts.look_at = Pos::new(278., 278., 0.);
     let camera = Camera::new(600, 1., opts);
-    camera.render(&scene, RenderOpts::new(1000))
+    RenderJob {
+        scene,
+        camera,
+        render_opts: RenderOpts::new(1000),
+    }
 }
 
-#[allow(unused)]
-enum Scenes {
-    SimpleSpheres,
-    BouncingSpheres,
-    CheckeredSpheres,
-    Earth,
-    PerlinSpheres,
-    Quads,
-    SimpleLight,
-    CornellBox,
-    CornellSmoke,
-    NextWeek,
-    EnvMap,
-    CornellMetal,
-    CornellSphere,
-    Default,
-}
-
-pub fn main() -> Res<()> {
-    let path = Path::new("output.ppm");
-    let opt = Scenes::Default;
+fn select_scene(scene: Scenes) -> Res<RenderJob> {
     let mut rng = RandEngine::seed_from_u64(!1);
-    let film = match opt {
+    Ok(match scene {
         Scenes::SimpleSpheres => simple_spheres(),
         Scenes::BouncingSpheres => bouncing_spheres(),
         Scenes::CheckeredSpheres => checkered_spheres(),
@@ -932,7 +936,17 @@ pub fn main() -> Res<()> {
             },
             &mut rng,
         )?,
-    };
-    write_ppm(&film, path)?;
+    })
+}
+
+pub fn main() -> Res<()> {
+    if args().contains("--cli") {
+        let path = Path::new("output.ppm");
+        let job = select_scene(Scenes::Default)?;
+        let film = job.render();
+        write_ppm(&film, path)?;
+    } else {
+        gui()?;
+    }
     Ok(())
 }

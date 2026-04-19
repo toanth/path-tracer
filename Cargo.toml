@@ -10,22 +10,22 @@ debug = 1 # useful for profiling, maybe remove this eventually
 
 [profile.rel_dbg]
 inherits = "release"
+lto = false
 debug-assertions = true
 
 
 [dependencies]
 nalgebra = "0.34"
-#png = "0.17.9"
 image = "0.25"
-#egui = "0.34"
-#eframe = "0.34"
-egui_extras = { version = "0.34.0", features = ["image"] }
+egui = "0.34"
+eframe = "0.34"
 rand = "0.10"
 rand_pcg = "0.10"
-float_eq = "1.0.1"
 anyhow = "1.0"
+strum = "0.28.0"
+strum_macros = "0.28.0"
 derive_more = { version = "2.1", features = ["full"] }
-rayon = "1.11"
+rayon = "1.12"
 itertools = "0.14"
 
 [features]

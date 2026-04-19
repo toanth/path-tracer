@@ -12,12 +12,13 @@ use rand::prelude::SliceRandom;
 use rand::{RngExt, SeedableRng};
 use rayon::iter::ParallelBridge;
 use rayon::iter::ParallelIterator;
-use std::sync::Mutex;
+use std::ops::DerefMut;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Copy, Clone)]
 pub struct RenderOpts {
     /// The number of samples per pixel; samples are stratified across the pixel
     pub samples_per_pixel: usize,
@@ -72,7 +73,7 @@ impl Default for CameraOpts {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone)]
 pub struct PixelCoords {
     pub x: usize,
     pub y: usize,
@@ -81,6 +82,7 @@ pub struct PixelCoords {
 #[derive(Debug)]
 pub struct Camera {
     opts: CameraOpts,
+    pub film: Arc<Mutex<Film>>,
     film_size: PixelCoords,
     pixel00_loc: Pos,
     pixel_delta_u: Vec3,
@@ -92,7 +94,6 @@ pub struct Camera {
 
 impl Camera {
     pub fn new(width: usize, ratio: f64, opts: CameraOpts) -> Self {
-        let film = Film::new_with_ratio(width, ratio);
         let film_size = PixelCoords {
             x: width.max(1),
             y: (width as f64 / ratio).round().max(1.0) as usize,
@@ -100,7 +101,7 @@ impl Camera {
         let theta = degrees_to_radians(opts.vfov);
         let h = (theta / 2.).tan();
         let viewport_height = 2.0 * h * opts.focus_dist;
-        let viewport_width = viewport_height * film.width as Float / film.height as Float;
+        let viewport_width = viewport_height * film_size.x as Float / film_size.y as Float;
 
         let w = WorldDir::from_vec(opts.look_from - opts.look_at);
         let u = opts.vup.cross(&w);
@@ -109,8 +110,8 @@ impl Camera {
         let viewport_u = viewport_width * u.vec();
         let viewport_v = viewport_height * -v.vec();
 
-        let pixel_delta_u = viewport_u / film.width as Float;
-        let pixel_delta_v = viewport_v / film.height as Float;
+        let pixel_delta_u = viewport_u / film_size.x as Float;
+        let pixel_delta_v = viewport_v / film_size.y as Float;
 
         let viewport_upper_left =
             opts.look_from - (opts.focus_dist * w.vec()) - viewport_u / 2. - viewport_v / 2.;
@@ -119,8 +120,10 @@ impl Camera {
         let defocus_radius = opts.focus_dist * degrees_to_radians(opts.defocus_angle / 2.).tan();
         let defocus_dist_u = defocus_radius * u.vec();
         let defocus_dist_v = defocus_radius * v.vec();
+        let film = Arc::new(Mutex::new(Film::new(film_size.x, film_size.y)));
         Self {
             opts,
+            film,
             film_size,
             pixel00_loc,
             pixel_delta_u,
@@ -132,22 +135,30 @@ impl Camera {
     }
 
     pub fn render(&self, scene: &Scene, opts: RenderOpts) -> Film {
+        self.do_render(scene, opts);
+        let mut film = self.film.lock().unwrap();
+        let film = film.deref_mut();
+        std::mem::replace(film, Film::new(self.film_size.x, self.film_size.y))
+    }
+
+    pub fn do_render(&self, scene: &Scene, opts: RenderOpts) {
         let start = Instant::now();
         self.num_chunks_completed.store(0, Relaxed);
-        let film = Film::new(self.film_size.x, self.film_size.y);
-        assert_eq!(film.pixels.len(), self.film_size.x * self.film_size.y);
+        assert_eq!(
+            self.film.lock().unwrap().pixels.len(),
+            self.film_size.x * self.film_size.y
+        );
         let radius = self.opts.filter.radius_usize();
         // have to sample up to radius pixels outside the image so that all pixels get the same number of samples
-        let row_iter = (0..film.height + radius * 2).step_by(TILE_LEN);
-        let file_iter = (0..film.width + radius * 2).step_by(TILE_LEN);
+        let row_iter = (0..self.film_size.y + radius * 2).step_by(TILE_LEN);
+        let file_iter = (0..self.film_size.x + radius * 2).step_by(TILE_LEN);
         let threads = opts.num_threads.unwrap_or(rayon::current_num_threads());
         let num_chunks = row_iter.len() * file_iter.len();
         println!(
             "Running with {threads} threads, {0} samples per pixel, {1} pixels. Splitting the image into {num_chunks} chunks",
             opts.samples_per_pixel,
-            film.width * film.height
+            self.film_size.x * self.film_size.y
         );
-        let film = Mutex::new(film);
         row_iter
             .cartesian_product(file_iter)
             .par_bridge()
@@ -156,23 +167,14 @@ impl Camera {
                     PixelCoords { x: file, y: row },
                     scene,
                     opts.clone(),
-                    &film,
                     num_chunks,
                 );
             });
         let elapsed = start.elapsed();
         println!("Finished in {elapsed:?}");
-        film.into_inner().unwrap()
     }
 
-    fn render_chunk(
-        &self,
-        start: PixelCoords,
-        scene: &Scene,
-        opts: RenderOpts,
-        film: &Mutex<Film>,
-        num_chunks: usize,
-    ) {
+    fn render_chunk(&self, start: PixelCoords, scene: &Scene, opts: RenderOpts, num_chunks: usize) {
         let mut rng = RandEngine::seed_from_u64((start.x + start.y * self.film_size.x) as u64);
         let filter = self.opts.filter.as_ref();
         let radius = filter.radius() as isize;
@@ -216,7 +218,7 @@ impl Camera {
                 (chunks_rendered as Float * 100. / num_chunks as Float).round() as usize
             );
         }
-        film.lock().unwrap().insert_tile(
+        self.film.lock().unwrap().insert_tile(
             start.x as isize - radius,
             start.y as isize - radius,
             tile,

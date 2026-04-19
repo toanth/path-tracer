@@ -1,12 +1,12 @@
-use crate::camera::Camera;
+use crate::camera::{Camera, CameraOpts, RenderOpts};
 use crate::common::{Res, Vec3};
 use crate::{RenderJob, Scenes, select_scene};
 use eframe::{Frame, egui};
-use egui::{ColorImage, ComboBox, Image, Key, ProgressBar, ScrollArea, Ui, Widget};
+use egui::{ColorImage, ComboBox, Image, Key, ProgressBar, ScrollArea, Slider, Ui, Widget};
 use std::sync::atomic::Ordering::Relaxed;
 use std::thread;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use strum::IntoEnumIterator;
 
 struct Gui {
@@ -17,14 +17,13 @@ struct Gui {
     last_scene: Scenes,
     job: RenderJob,
     texture: egui::TextureHandle,
-    total_samples: u64, // TODO: Remove
+    render_start: Instant,
+    elapsed: Option<Duration>,
 }
 
 impl Gui {
     fn new(cc: &eframe::CreationContext, scene: Scenes) -> Res<Self> {
         let job = select_scene(scene)?;
-        let camera = job.camera.clone();
-        let total_samples = camera.total_samples(job.render_opts.spp);
         let job_copy = job.clone();
         thread::spawn(move || job_copy.render_interactive());
         let texture = cc.egui_ctx.load_texture(
@@ -40,7 +39,8 @@ impl Gui {
             last_scene: scene,
             job,
             texture,
-            total_samples,
+            render_start: Instant::now(),
+            elapsed: None,
         };
         Ok(res)
     }
@@ -48,13 +48,103 @@ impl Gui {
     fn start_render_scene(&mut self, scene: Scenes) -> Res<JoinHandle<()>> {
         self.job.camera.stop.store(true, Relaxed);
         self.job = select_scene(scene)?;
-        self.total_samples = self.job.camera.total_samples(self.job.render_opts.spp);
         self.start_render()
     }
 
     fn start_render(&mut self) -> Res<JoinHandle<()>> {
         let job = self.job.clone();
+        self.render_start = Instant::now();
+        self.elapsed = None;
         Ok(thread::spawn(move || job.render_interactive()))
+    }
+
+    fn cam_opts(&self) -> &CameraOpts {
+        self.job.camera.opts()
+    }
+
+    fn text(&mut self, ui: &mut Ui) {
+        ui.vertical(|ui| {
+            ui.label(format!(
+                "Resolution: {0}x{1}",
+                self.cam_opts().film_size.x,
+                self.cam_opts().film_size.y
+            ));
+            ui.label(format!(
+                "Camera: {}",
+                self.cam_opts().look_from.map(|v| v.round())
+            ));
+            ui.label(format!(
+                "Looking at: {}",
+                self.cam_opts().look_at.map(|v| v.round())
+            ));
+            ui.label(format!("Field of View: {:.0}", self.cam_opts().vfov));
+            ui.label(format!("Motion Blur: {:.1}", self.cam_opts().shutter_open));
+            ui.label(format!("Focus Distance: {:.1}", self.cam_opts().focus_dist));
+
+            ui.separator();
+
+            let mut spp = self.job.render_opts.spp;
+            Slider::new(&mut spp, 1..=100_000)
+                .logarithmic(true)
+                .update_while_editing(false)
+                .text("Samples per Pixel")
+                .ui(ui);
+            let mut num_threads = self
+                .job
+                .render_opts
+                .num_threads
+                .unwrap_or(rayon::current_num_threads());
+            let max_threads = rayon::current_num_threads() * 2;
+            Slider::new(&mut num_threads, 1..=max_threads)
+                .logarithmic(true)
+                .update_while_editing(false)
+                .text("# Threads")
+                .ui(ui);
+            let mut max_depth = self.job.render_opts.max_depth;
+            Slider::new(&mut max_depth, 1..=1000)
+                .logarithmic(true)
+                .update_while_editing(false)
+                .text("Max Depth")
+                .ui(ui);
+            let mut min_rr_depth = self.job.render_opts.min_rr_depth;
+            Slider::new(&mut min_rr_depth, 1..=1000)
+                .logarithmic(true)
+                .update_while_editing(false)
+                .text("Min RR Depth")
+                .ui(ui);
+
+            let opts = RenderOpts {
+                spp,
+                max_depth,
+                min_rr_depth,
+                num_threads: Some(num_threads),
+                interactive: true,
+            };
+            if opts != self.job.render_opts {
+                self.job.camera.stop.store(true, Relaxed);
+                self.job.camera = Camera::new(self.cam_opts().clone());
+                self.job.render_opts = opts;
+                self.start_render().unwrap();
+                return;
+            }
+
+            ui.separator();
+
+            if !self.job.camera.stop.load(Relaxed) {
+                ui.label(format!(
+                    "Started rendering {:.1}s ago",
+                    self.render_start.elapsed().as_secs_f64()
+                ));
+            } else {
+                if self.elapsed.is_none() {
+                    self.elapsed = Some(self.render_start.elapsed());
+                }
+                ui.label(format!(
+                    "Rendering took {:.1}s",
+                    self.elapsed.unwrap().as_secs_f64()
+                ));
+            }
+        });
     }
 
     fn handle_close(&mut self, ui: &mut Ui) {
@@ -164,25 +254,34 @@ impl eframe::App for Gui {
                     });
             }
 
-            ScrollArea::vertical().show(ui, |ui| {
-                let img = self.job.camera.film.lock().unwrap().to_rgba_image();
-                let img =
-                    ColorImage::from_rgba_unmultiplied([img.width() as _, img.height() as _], &img);
-                self.texture.set(img, egui::TextureOptions::NEAREST);
-                let img = Image::new(&self.texture);
-                ui.add(img);
-                ui.request_repaint_after(Duration::from_millis(200));
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    let img = self.job.camera.film.lock().unwrap().to_rgba_image();
+                    let img = ColorImage::from_rgba_unmultiplied(
+                        [img.width() as _, img.height() as _],
+                        &img,
+                    );
+                    let w = img.width();
+                    self.texture.set(img, egui::TextureOptions::NEAREST);
+                    let img = Image::new(&self.texture);
+                    ui.add(img);
+                    ui.request_repaint_after(Duration::from_millis(200));
 
-                ProgressBar::new(
-                    (self.job.camera.samples_rendered.load(Relaxed) as f64
-                        / self.total_samples as f64) as f32,
-                )
-                .show_percentage()
-                .ui(ui);
+                    let total_samples = self.job.camera.total_samples(self.job.render_opts.spp);
+                    ProgressBar::new(
+                        (self.job.camera.samples_rendered.load(Relaxed) as f64
+                            / total_samples as f64) as f32,
+                    )
+                    .show_percentage()
+                    .desired_width(w as f32)
+                    .ui(ui);
 
-                if !self.request_close {
-                    ui.label("press escape to close");
-                }
+                    if !self.request_close {
+                        ui.label("press escape to close");
+                    }
+                });
+
+                self.text(ui);
             });
 
             self.handle_close(ui);

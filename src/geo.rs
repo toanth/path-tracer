@@ -6,7 +6,7 @@ use nalgebra::{Matrix3, Point3, Unit};
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::marker::ConstParamTy;
-use std::ops::{Add, Deref, Div, Neg};
+use std::ops::{Add, Deref, Div, Index, IndexMut, Neg};
 use std::range::RangeInclusive;
 use std::sync::Arc;
 
@@ -201,6 +201,20 @@ pub enum Axis {
     X,
     Y,
     Z,
+}
+
+impl<T> Index<Axis> for [T; 3] {
+    type Output = T;
+
+    fn index(&self, index: Axis) -> &Self::Output {
+        &self[index as usize]
+    }
+}
+
+impl<T> IndexMut<Axis> for [T; 3] {
+    fn index_mut(&mut self, index: Axis) -> &mut T {
+        &mut self[index as usize]
+    }
 }
 
 #[derive(Debug, Copy, Clone)]

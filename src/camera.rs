@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct RenderOpts {
     /// The number of samples per pixel; samples are stratified across the pixel
     pub spp: usize,
@@ -80,28 +80,30 @@ impl CameraOpts {
         }
     }
 
-    pub fn move_rel(mut self, d: Vec3) -> Self {
-        let dir = (self.look_at - self.look_from).normalize();
-        let up = self.vup.vec();
+    pub fn move_rel(&self, d: Vec3) -> Self {
+        let mut this = self.clone();
+        let dir = (this.look_at - this.look_from).normalize();
+        let up = this.vup.vec();
         let right = dir.cross(&up).normalize();
         let vec = d.z * dir + d.x * right + d.y * up;
-        self.look_at += vec;
-        self.look_from += vec;
-        self
+        this.look_at += vec;
+        this.look_from += vec;
+        this
     }
 
-    pub fn rotate_rel(mut self, axis: Vec3) -> Self {
+    pub fn rotate_rel(&self, axis: Vec3) -> Self {
+        let mut this = self.clone();
         let mat = Rotation3::new(axis * (PI / 64.));
-        let dir = self.look_at - self.look_from;
-        let up = self.vup.vec();
+        let dir = this.look_at - this.look_from;
+        let up = this.vup.vec();
         let right = dir.cross(&up).normalize();
         let cam_to_world = Matrix3::from_columns(&[right, up, dir.normalize()]);
         let world_to_cam = cam_to_world.try_inverse().unwrap();
         let rotate = cam_to_world * mat * world_to_cam;
         let dir = rotate * dir;
-        self.look_at = self.look_from + dir;
-        self.vup = WorldDir::from_vec(rotate * self.vup.vec());
-        self
+        this.look_at = this.look_from + dir;
+        this.vup = WorldDir::from_vec(rotate * this.vup.vec());
+        this
     }
 }
 
@@ -180,8 +182,8 @@ impl Camera {
         }
     }
 
-    pub fn opts(&self) -> CameraOpts {
-        self.opts.clone()
+    pub fn opts(&self) -> &CameraOpts {
+        &self.opts
     }
 
     pub fn num_pixels(&self) -> usize {
@@ -209,6 +211,7 @@ impl Camera {
 
     pub fn do_render(&self, scene: &Scene, opts: RenderOpts) {
         let start = Instant::now();
+        self.stop.store(false, Relaxed);
         self.samples_rendered.store(0, Relaxed);
         assert_eq!(self.film.lock().unwrap().pixels.len(), self.num_pixels());
         let radius = self.opts.filter.radius_usize();
@@ -239,6 +242,7 @@ impl Camera {
         };
         let elapsed = start.elapsed();
         println!("Finished in {elapsed:?}");
+        self.stop.store(true, Relaxed);
     }
 
     fn render_impl(&self, scene: &Scene, opts: RenderOpts, spp: usize) {

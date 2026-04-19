@@ -52,17 +52,26 @@ use std::str::FromStr;
 use std::sync::Arc;
 use strum_macros::EnumIter;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct RenderJob {
-    pub scene: Scene,
+    pub scene: Arc<Scene>,
     pub camera: Camera,
     pub render_opts: RenderOpts,
 }
 
 impl RenderJob {
+    pub fn new(scene: Scene, camera: Camera, render_opts: RenderOpts) -> Self {
+        Self {
+            scene: Arc::new(scene),
+            camera,
+            render_opts,
+        }
+    }
+
     fn render(&self) -> Film {
         self.camera.render(&self.scene, self.render_opts)
     }
+
     fn render_interactive(&self) {
         let opts = self.render_opts.interactive();
         self.camera.do_render(&self.scene, opts);
@@ -119,12 +128,8 @@ fn simple_spheres() -> RenderJob {
     opts.vfov = 20.;
     opts.defocus_angle = 4.;
     opts.focus_dist = 3.4;
-    let camera = Camera::new(400, 16. / 9., opts);
-    RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(100),
-    }
+    let camera = Camera::new(opts);
+    RenderJob::new(scene, camera, RenderOpts::new(100))
 }
 
 fn bouncing_spheres() -> RenderJob {
@@ -196,16 +201,12 @@ fn bouncing_spheres() -> RenderJob {
     opts.defocus_angle = 0.; //0.6;
     opts.focus_dist = 10.0;
     opts.shutter_open = 0.2; //0.5;
-    let camera = Camera::new(400, 16. / 9., opts);
+    let camera = Camera::new(opts);
 
     let mut opts = RenderOpts::new(500);
     opts.num_threads = Some(1);
 
-    RenderJob {
-        scene,
-        camera,
-        render_opts: opts,
-    }
+    RenderJob::new(scene, camera, opts)
 }
 
 fn checkered_spheres() -> RenderJob {
@@ -225,12 +226,8 @@ fn checkered_spheres() -> RenderJob {
     opts.look_at = Pos::new(0., 0., 0.);
     opts.vup = WorldDir::normalize(0., 1., 0.);
     opts.defocus_angle = 0.;
-    let camera = Camera::new(400, 16. / 9., opts);
-    RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(100),
-    }
+    let camera = Camera::new(opts);
+    RenderJob::new(scene, camera, RenderOpts::new(100))
 }
 
 fn earth() -> Res<RenderJob> {
@@ -247,12 +244,8 @@ fn earth() -> Res<RenderJob> {
     opts.vfov = 20.;
     opts.look_from = Pos::new(0., 0., 12.);
     opts.look_at = Pos::new(0., 0., 0.);
-    let camera = Camera::new(400, 16. / 9., opts);
-    Ok(RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(100),
-    })
+    let camera = Camera::new(opts);
+    Ok(RenderJob::new(scene, camera, RenderOpts::new(100)))
 }
 
 fn perlin_spheres() -> RenderJob {
@@ -267,12 +260,8 @@ fn perlin_spheres() -> RenderJob {
     opts.vfov = 20.;
     opts.look_from = Pos::new(13., 2., 3.);
     opts.look_at = Pos::new(0., 0., 0.);
-    let camera = Camera::new(400, 16. / 9., opts);
-    RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(100),
-    }
+    let camera = Camera::new(opts);
+    RenderJob::new(scene, camera, RenderOpts::new(100))
 }
 
 fn quads() -> RenderJob {
@@ -329,16 +318,12 @@ fn quads() -> RenderJob {
         lower_teal,
     ));
     scene.finish();
-    let mut opts = CameraOpts::default();
+    let mut opts = CameraOpts::ratio(400, 1.);
     opts.vfov = 80.;
     opts.look_from = Pos::new(0., 0., 9.);
     opts.look_at = Pos::new(0., 0., 0.);
-    let camera = Camera::new(400, 1., opts);
-    RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(100),
-    }
+    let camera = Camera::new(opts);
+    RenderJob::new(scene, camera, RenderOpts::new(100))
 }
 
 fn simple_light() -> RenderJob {
@@ -369,12 +354,8 @@ fn simple_light() -> RenderJob {
     opts.vfov = 20.;
     opts.look_from = Pos::new(26., 3., 6.);
     opts.look_at = Pos::new(0., 2., 0.);
-    let camera = Camera::new(400, 16. / 9., opts);
-    RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(100),
-    }
+    let camera = Camera::new(opts);
+    RenderJob::new(scene, camera, RenderOpts::new(100))
 }
 
 fn cornell_box() -> RenderJob {
@@ -454,16 +435,12 @@ fn cornell_box() -> RenderJob {
     scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
     scene.finish();
 
-    let mut opts = CameraOpts::default();
+    let mut opts = CameraOpts::ratio(600, 1.);
     opts.vfov = 40.;
     opts.look_from = Pos::new(278., 278., -800.);
     opts.look_at = Pos::new(278., 278., 0.);
-    let camera = Camera::new(600, 1., opts);
-    RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(1000),
-    }
+    let camera = Camera::new(opts);
+    RenderJob::new(scene, camera, RenderOpts::new(1000))
 }
 
 fn cornell_smoke() -> RenderJob {
@@ -547,16 +524,12 @@ fn cornell_smoke() -> RenderJob {
     scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
     scene.finish();
 
-    let mut opts = CameraOpts::default();
+    let mut opts = CameraOpts::ratio(600, 1.);
     opts.vfov = 40.;
     opts.look_from = Pos::new(278., 278., -800.);
     opts.look_at = Pos::new(278., 278., 0.);
-    let camera = Camera::new(600, 1., opts);
-    RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(500),
-    }
+    let camera = Camera::new(opts);
+    RenderJob::new(scene, camera, RenderOpts::new(500))
 }
 
 fn final_scene(
@@ -683,18 +656,14 @@ fn final_scene(
     scene.add(boxes2);
     scene.finish();
 
-    let mut opts = CameraOpts::default();
+    let mut opts = CameraOpts::ratio(image_width, 1.);
 
     opts.vfov = 40.;
     opts.look_from = Pos::new(478., 278., -600.);
     opts.look_at = Pos::new(278., 278., 0.);
     opts.shutter_open = 0.8;
-    let camera = Camera::new(image_width, 1., opts);
-    Ok(RenderJob {
-        scene,
-        camera,
-        render_opts,
-    })
+    let camera = Camera::new(opts);
+    Ok(RenderJob::new(scene, camera, render_opts))
 }
 
 pub fn env_map() -> Res<RenderJob> {
@@ -708,12 +677,8 @@ pub fn env_map() -> Res<RenderJob> {
     let sphere = Sphere::new(Pos::new(0., 0., -2.), 1.0, bsdf);
     scene.add(sphere);
     scene.finish();
-    let camera = Camera::new(400, 1., CameraOpts::default());
-    Ok(RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(100),
-    })
+    let camera = Camera::new(CameraOpts::ratio(400, 1.));
+    Ok(RenderJob::new(scene, camera, RenderOpts::new(100)))
 }
 
 fn cornell_metal() -> RenderJob {
@@ -796,16 +761,12 @@ fn cornell_metal() -> RenderJob {
     scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
     scene.finish();
 
-    let mut opts = CameraOpts::default();
+    let mut opts = CameraOpts::ratio(600, 1.);
     opts.vfov = 40.;
     opts.look_from = Pos::new(278., 278., -800.);
     opts.look_at = Pos::new(278., 278., 0.);
-    let camera = Camera::new(600, 1., opts);
-    RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(1000),
-    }
+    let camera = Camera::new(opts);
+    RenderJob::new(scene, camera, RenderOpts::new(1000))
 }
 
 fn cornell_sphere() -> RenderJob {
@@ -890,16 +851,12 @@ fn cornell_sphere() -> RenderJob {
     scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
     scene.finish();
 
-    let mut opts = CameraOpts::default();
+    let mut opts = CameraOpts::ratio(600, 1.);
     opts.vfov = 40.;
     opts.look_from = Pos::new(278., 278., -800.);
     opts.look_at = Pos::new(278., 278., 0.);
-    let camera = Camera::new(600, 1., opts);
-    RenderJob {
-        scene,
-        camera,
-        render_opts: RenderOpts::new(1000),
-    }
+    let camera = Camera::new(opts);
+    RenderJob::new(scene, camera, RenderOpts::new(1000))
 }
 
 fn select_scene(scene: Scenes) -> Res<RenderJob> {

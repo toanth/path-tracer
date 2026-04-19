@@ -1,4 +1,4 @@
-use crate::common::{Float, Vec2, Vec3, degrees_to_radians};
+use crate::common::{Float, PI, Vec2, Vec3, degrees_to_radians};
 use crate::film::{Film, TILE_LEN};
 use crate::filter::{Filter, GaussFilter};
 use crate::geo::{Pos, WorldDir};
@@ -8,14 +8,15 @@ use crate::renderer::Renderer;
 use crate::scene::Scene;
 use crate::spectrum::Spectrum;
 use itertools::Itertools;
+use nalgebra::{Matrix3, Rotation3};
 use rand::prelude::SliceRandom;
 use rand::{RngExt, SeedableRng};
 use rayon::ThreadPoolBuilder;
 use rayon::iter::ParallelBridge;
 use rayon::iter::ParallelIterator;
 use std::ops::DerefMut;
-use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -50,9 +51,10 @@ impl RenderOpts {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CameraOpts {
-    pub filter: Box<dyn Filter>,
+    pub film_size: PixelCoords,
+    pub filter: Arc<dyn Filter>,
     pub defocus_angle: Float,
     pub focus_dist: Float,
     pub vfov: Float,
@@ -66,10 +68,48 @@ pub struct CameraOpts {
     pub firefly_threshold: Float,
 }
 
+impl CameraOpts {
+    pub fn ratio(width: usize, ratio: f64) -> Self {
+        let film_size = PixelCoords {
+            x: width.max(1),
+            y: (width as f64 / ratio).round().max(1.0) as usize,
+        };
+        Self {
+            film_size,
+            ..Self::default()
+        }
+    }
+
+    pub fn move_rel(mut self, d: Vec3) -> Self {
+        let dir = (self.look_at - self.look_from).normalize();
+        let up = self.vup.vec();
+        let right = dir.cross(&up).normalize();
+        let vec = d.z * dir + d.x * right + d.y * up;
+        self.look_at += vec;
+        self.look_from += vec;
+        self
+    }
+
+    pub fn rotate_rel(mut self, axis: Vec3) -> Self {
+        let mat = Rotation3::new(axis * (PI / 64.));
+        let dir = self.look_at - self.look_from;
+        let up = self.vup.vec();
+        let right = dir.cross(&up).normalize();
+        let cam_to_world = Matrix3::from_columns(&[right, up, dir.normalize()]);
+        let world_to_cam = cam_to_world.try_inverse().unwrap();
+        let rotate = cam_to_world * mat * world_to_cam;
+        let dir = rotate * dir;
+        self.look_at = self.look_from + dir;
+        self.vup = WorldDir::from_vec(rotate * self.vup.vec());
+        self
+    }
+}
+
 impl Default for CameraOpts {
     fn default() -> Self {
         Self {
-            filter: Box::new(GaussFilter::new(1., 1.0)),
+            film_size: PixelCoords { x: 400, y: 225 },
+            filter: Arc::new(GaussFilter::new(1., 1.0)),
             defocus_angle: 0.,
             focus_dist: 10.,
             look_from: Pos::origin(),
@@ -88,29 +128,26 @@ pub struct PixelCoords {
     pub y: usize,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Camera {
     opts: CameraOpts,
     pub film: Arc<Mutex<Film>>,
-    film_size: PixelCoords,
     pixel00_loc: Pos,
     pixel_delta_u: Vec3,
     pixel_delta_v: Vec3,
     defocus_dist_u: Vec3,
     defocus_dist_v: Vec3,
     pub samples_rendered: Arc<AtomicU64>,
+    pub stop: Arc<AtomicBool>,
 }
 
 impl Camera {
-    pub fn new(width: usize, ratio: f64, opts: CameraOpts) -> Self {
-        let film_size = PixelCoords {
-            x: width.max(1),
-            y: (width as f64 / ratio).round().max(1.0) as usize,
-        };
+    pub fn new(opts: CameraOpts) -> Self {
         let theta = degrees_to_radians(opts.vfov);
         let h = (theta / 2.).tan();
         let viewport_height = 2.0 * h * opts.focus_dist;
-        let viewport_width = viewport_height * film_size.x as Float / film_size.y as Float;
+        let viewport_width =
+            viewport_height * opts.film_size.x as Float / opts.film_size.y as Float;
 
         let w = WorldDir::from_vec(opts.look_from - opts.look_at);
         let u = opts.vup.cross(&w);
@@ -119,8 +156,8 @@ impl Camera {
         let viewport_u = viewport_width * u.vec();
         let viewport_v = viewport_height * -v.vec();
 
-        let pixel_delta_u = viewport_u / film_size.x as Float;
-        let pixel_delta_v = viewport_v / film_size.y as Float;
+        let pixel_delta_u = viewport_u / opts.film_size.x as Float;
+        let pixel_delta_v = viewport_v / opts.film_size.y as Float;
 
         let viewport_upper_left =
             opts.look_from - (opts.focus_dist * w.vec()) - viewport_u / 2. - viewport_v / 2.;
@@ -129,30 +166,34 @@ impl Camera {
         let defocus_radius = opts.focus_dist * degrees_to_radians(opts.defocus_angle / 2.).tan();
         let defocus_dist_u = defocus_radius * u.vec();
         let defocus_dist_v = defocus_radius * v.vec();
-        let film = Arc::new(Mutex::new(Film::new(film_size.x, film_size.y)));
+        let film = Arc::new(Mutex::new(Film::new(opts.film_size.x, opts.film_size.y)));
         Self {
             opts,
             film,
-            film_size,
             pixel00_loc,
             pixel_delta_u,
             pixel_delta_v,
             defocus_dist_u,
             defocus_dist_v,
             samples_rendered: Arc::new(AtomicU64::default()),
+            stop: Arc::new(AtomicBool::default()),
         }
     }
 
+    pub fn opts(&self) -> CameraOpts {
+        self.opts.clone()
+    }
+
     pub fn num_pixels(&self) -> usize {
-        self.film_size.x * self.film_size.y
+        self.opts.film_size.x * self.opts.film_size.y
     }
 
     pub fn total_samples(&self, spp: usize) -> u64 {
         fn round_up(a: usize) -> u64 {
             (a.div_ceil(TILE_LEN) * TILE_LEN) as u64
         }
-        (round_up(self.film_size.x + self.opts.filter.radius_usize() * 2)
-            * round_up(self.film_size.y + self.opts.filter.radius_usize() * 2))
+        (round_up(self.opts.film_size.x + self.opts.filter.radius_usize() * 2)
+            * round_up(self.opts.film_size.y + self.opts.filter.radius_usize() * 2))
             * spp as u64
     }
 
@@ -160,7 +201,10 @@ impl Camera {
         self.do_render(scene, opts);
         let mut film = self.film.lock().unwrap();
         let film = film.deref_mut();
-        std::mem::replace(film, Film::new(self.film_size.x, self.film_size.y))
+        std::mem::replace(
+            film,
+            Film::new(self.opts.film_size.x, self.opts.film_size.y),
+        )
     }
 
     pub fn do_render(&self, scene: &Scene, opts: RenderOpts) {
@@ -169,8 +213,8 @@ impl Camera {
         assert_eq!(self.film.lock().unwrap().pixels.len(), self.num_pixels());
         let radius = self.opts.filter.radius_usize();
         // have to sample up to radius pixels outside the image so that all pixels get the same number of samples
-        let row_iter = (0..self.film_size.y + radius * 2).step_by(TILE_LEN);
-        let file_iter = (0..self.film_size.x + radius * 2).step_by(TILE_LEN);
+        let row_iter = (0..self.opts.film_size.y + radius * 2).step_by(TILE_LEN);
+        let file_iter = (0..self.opts.film_size.x + radius * 2).step_by(TILE_LEN);
         let threads = opts.num_threads.unwrap_or(rayon::current_num_threads());
         let num_chunks = row_iter.len() * file_iter.len();
         println!(
@@ -180,10 +224,13 @@ impl Camera {
         );
         if opts.interactive {
             let mut remaining = opts.spp;
-            let mut spp = 4;
+            let mut spp = 1;
             while remaining > 0 {
                 spp = spp.min(remaining);
                 self.render_impl(scene, opts, spp);
+                if self.stop.load(Relaxed) {
+                    return;
+                }
                 remaining -= spp;
                 spp *= 2;
             }
@@ -209,8 +256,8 @@ impl Camera {
     fn render_loop(&self, scene: &Scene, opts: RenderOpts, spp: usize) {
         let radius = self.opts.filter.radius_usize();
         // have to sample up to radius pixels outside the image so that all pixels get the same number of samples
-        let row_iter = (0..self.film_size.y + radius * 2).step_by(TILE_LEN);
-        let file_iter = (0..self.film_size.x + radius * 2).step_by(TILE_LEN);
+        let row_iter = (0..self.opts.film_size.y + radius * 2).step_by(TILE_LEN);
+        let file_iter = (0..self.opts.film_size.x + radius * 2).step_by(TILE_LEN);
 
         row_iter
             .cartesian_product(file_iter)
@@ -221,7 +268,10 @@ impl Camera {
     }
 
     fn render_chunk(&self, start: PixelCoords, scene: &Scene, opts: RenderOpts, spp: usize) {
-        let mut rng = RandEngine::seed_from_u64((start.x + start.y * self.film_size.x) as u64);
+        if self.stop.load(Relaxed) {
+            return;
+        }
+        let mut rng = RandEngine::seed_from_u64((start.x + start.y * self.opts.film_size.x) as u64);
         let filter = self.opts.filter.as_ref();
         let radius = filter.radius() as isize;
         let len = filter.radius_usize() * 2 + TILE_LEN;
@@ -259,7 +309,7 @@ impl Camera {
         }
         let new_samples = spp as u64 * (TILE_LEN * TILE_LEN) as u64;
         let samples_rendered = self.samples_rendered.fetch_add(new_samples, Relaxed);
-        if samples_rendered % (1 << 24) < new_samples {
+        if samples_rendered % (1 << 23) < new_samples {
             let total_samples = self.total_samples(opts.spp);
             println!(
                 "{}% finished",

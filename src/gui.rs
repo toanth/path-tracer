@@ -2,7 +2,9 @@ use crate::common::Res;
 use crate::film::Film;
 use crate::{Scenes, select_scene};
 use eframe::{Frame, egui};
-use egui::{ColorImage, ComboBox, Image, Key, ScrollArea, Ui};
+use egui::{ColorImage, ComboBox, Image, Key, ProgressBar, ScrollArea, Ui, Widget};
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::thread::JoinHandle;
@@ -17,13 +19,17 @@ struct Gui {
     last_scene: Scenes,
     film: Arc<Mutex<Film>>,
     texture: egui::TextureHandle,
+    samples_so_far: Arc<AtomicU64>,
+    total_samples: u64,
 }
 
 impl Gui {
     fn new(cc: &eframe::CreationContext, scene: Scenes) -> Res<Self> {
         let job = select_scene(scene)?;
         let film = job.camera.film.clone();
-        thread::spawn(move || job.do_render());
+        let total_samples = job.camera.total_samples(job.render_opts.spp);
+        let samples_so_far = job.camera.samples_rendered.clone();
+        thread::spawn(move || job.render_interactive());
         let texture = cc.egui_ctx.load_texture(
             "result",
             ColorImage::example(),
@@ -37,6 +43,8 @@ impl Gui {
             last_scene: scene,
             film,
             texture,
+            samples_so_far,
+            total_samples,
         };
         Ok(res)
     }
@@ -44,7 +52,9 @@ impl Gui {
     fn start_render_scene(&mut self, scene: Scenes) -> Res<JoinHandle<()>> {
         let job = select_scene(scene)?;
         self.film = job.camera.film.clone();
-        Ok(thread::spawn(move || job.do_render()))
+        self.samples_so_far = job.camera.samples_rendered.clone();
+        self.total_samples = job.camera.total_samples(job.render_opts.spp);
+        Ok(thread::spawn(move || job.render_interactive()))
     }
 
     fn handle_close(&mut self, ui: &mut Ui) {
@@ -113,6 +123,12 @@ impl eframe::App for Gui {
                 let img = Image::new(&self.texture);
                 ui.add(img);
                 ui.request_repaint_after(Duration::from_millis(200));
+
+                ProgressBar::new(
+                    (self.samples_so_far.load(Relaxed) as f64 / self.total_samples as f64) as f32,
+                )
+                .show_percentage()
+                .ui(ui);
 
                 if !self.request_close {
                     ui.label("press escape to close");

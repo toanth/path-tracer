@@ -63,8 +63,9 @@ impl RenderJob {
     fn render(&self) -> Film {
         self.camera.render(&self.scene, self.render_opts)
     }
-    fn do_render(&self) {
-        self.camera.do_render(&self.scene, self.render_opts);
+    fn render_interactive(&self) {
+        let opts = self.render_opts.interactive();
+        self.camera.do_render(&self.scene, opts);
     }
 }
 
@@ -916,10 +917,11 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
         Scenes::NextWeek => final_scene(
             800,
             RenderOpts {
-                samples_per_pixel: 2_000,
+                spp: 2_000,
                 max_depth: 30,
                 min_rr_depth: 1,
                 num_threads: None,
+                interactive: false,
             },
             &mut rng,
         )?,
@@ -929,10 +931,11 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
         Scenes::Default => final_scene(
             400,
             RenderOpts {
-                samples_per_pixel: 200,
+                spp: 200,
                 max_depth: 30,
                 min_rr_depth: 1,
                 num_threads: None,
+                interactive: false,
             },
             &mut rng,
         )?,

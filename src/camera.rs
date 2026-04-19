@@ -10,10 +10,11 @@ use crate::spectrum::Spectrum;
 use itertools::Itertools;
 use rand::prelude::SliceRandom;
 use rand::{RngExt, SeedableRng};
+use rayon::ThreadPoolBuilder;
 use rayon::iter::ParallelBridge;
 use rayon::iter::ParallelIterator;
 use std::ops::DerefMut;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -21,23 +22,31 @@ use std::time::Instant;
 #[derive(Debug, Copy, Clone)]
 pub struct RenderOpts {
     /// The number of samples per pixel; samples are stratified across the pixel
-    pub samples_per_pixel: usize,
+    pub spp: usize,
     /// Hard limit, return black when reached
     pub max_depth: usize,
     /// Start doing russian roulette at this depth
     pub min_rr_depth: usize,
     /// Number of threads, or `None` to autodetect
     pub num_threads: Option<usize>,
+    /// If true, the ray tracer will iterate repeatedly over the image, with smaller spp per iteration
+    pub interactive: bool,
 }
 
 impl RenderOpts {
     pub fn new(samples_per_pixel: usize) -> Self {
         Self {
-            samples_per_pixel,
+            spp: samples_per_pixel,
             max_depth: 50,
             min_rr_depth: 1,
             num_threads: None,
+            interactive: false,
         }
+    }
+
+    pub fn interactive(mut self) -> Self {
+        self.interactive = true;
+        self
     }
 }
 
@@ -89,7 +98,7 @@ pub struct Camera {
     pixel_delta_v: Vec3,
     defocus_dist_u: Vec3,
     defocus_dist_v: Vec3,
-    num_chunks_completed: AtomicUsize,
+    pub samples_rendered: Arc<AtomicU64>,
 }
 
 impl Camera {
@@ -130,8 +139,21 @@ impl Camera {
             pixel_delta_v,
             defocus_dist_u,
             defocus_dist_v,
-            num_chunks_completed: AtomicUsize::default(),
+            samples_rendered: Arc::new(AtomicU64::default()),
         }
+    }
+
+    pub fn num_pixels(&self) -> usize {
+        self.film_size.x * self.film_size.y
+    }
+
+    pub fn total_samples(&self, spp: usize) -> u64 {
+        fn round_up(a: usize) -> u64 {
+            (a.div_ceil(TILE_LEN) * TILE_LEN) as u64
+        }
+        (round_up(self.film_size.x + self.opts.filter.radius_usize() * 2)
+            * round_up(self.film_size.y + self.opts.filter.radius_usize() * 2))
+            * spp as u64
     }
 
     pub fn render(&self, scene: &Scene, opts: RenderOpts) -> Film {
@@ -143,11 +165,8 @@ impl Camera {
 
     pub fn do_render(&self, scene: &Scene, opts: RenderOpts) {
         let start = Instant::now();
-        self.num_chunks_completed.store(0, Relaxed);
-        assert_eq!(
-            self.film.lock().unwrap().pixels.len(),
-            self.film_size.x * self.film_size.y
-        );
+        self.samples_rendered.store(0, Relaxed);
+        assert_eq!(self.film.lock().unwrap().pixels.len(), self.num_pixels());
         let radius = self.opts.filter.radius_usize();
         // have to sample up to radius pixels outside the image so that all pixels get the same number of samples
         let row_iter = (0..self.film_size.y + radius * 2).step_by(TILE_LEN);
@@ -156,25 +175,52 @@ impl Camera {
         let num_chunks = row_iter.len() * file_iter.len();
         println!(
             "Running with {threads} threads, {0} samples per pixel, {1} pixels. Splitting the image into {num_chunks} chunks",
-            opts.samples_per_pixel,
-            self.film_size.x * self.film_size.y
+            opts.spp,
+            self.num_pixels()
         );
-        row_iter
-            .cartesian_product(file_iter)
-            .par_bridge()
-            .for_each(|(row, file)| {
-                self.render_chunk(
-                    PixelCoords { x: file, y: row },
-                    scene,
-                    opts.clone(),
-                    num_chunks,
-                );
-            });
+        if opts.interactive {
+            let mut remaining = opts.spp;
+            let mut spp = 4;
+            while remaining > 0 {
+                spp = spp.min(remaining);
+                self.render_impl(scene, opts, spp);
+                remaining -= spp;
+                spp *= 2;
+            }
+        } else {
+            self.render_impl(scene, opts, opts.spp);
+        };
         let elapsed = start.elapsed();
         println!("Finished in {elapsed:?}");
     }
 
-    fn render_chunk(&self, start: PixelCoords, scene: &Scene, opts: RenderOpts, num_chunks: usize) {
+    fn render_impl(&self, scene: &Scene, opts: RenderOpts, spp: usize) {
+        if let Some(t) = opts.num_threads {
+            ThreadPoolBuilder::new()
+                .num_threads(t)
+                .build()
+                .unwrap()
+                .install(|| self.render_loop(scene, opts, spp));
+        } else {
+            self.render_loop(scene, opts, spp);
+        }
+    }
+
+    fn render_loop(&self, scene: &Scene, opts: RenderOpts, spp: usize) {
+        let radius = self.opts.filter.radius_usize();
+        // have to sample up to radius pixels outside the image so that all pixels get the same number of samples
+        let row_iter = (0..self.film_size.y + radius * 2).step_by(TILE_LEN);
+        let file_iter = (0..self.film_size.x + radius * 2).step_by(TILE_LEN);
+
+        row_iter
+            .cartesian_product(file_iter)
+            .par_bridge()
+            .for_each(|(row, file)| {
+                self.render_chunk(PixelCoords { x: file, y: row }, scene, opts.clone(), spp);
+            });
+    }
+
+    fn render_chunk(&self, start: PixelCoords, scene: &Scene, opts: RenderOpts, spp: usize) {
         let mut rng = RandEngine::seed_from_u64((start.x + start.y * self.film_size.x) as u64);
         let filter = self.opts.filter.as_ref();
         let radius = filter.radius() as isize;
@@ -185,7 +231,7 @@ impl Camera {
             let global_y = (start.y + y) as isize - radius;
             for x in 0..len {
                 let global_x = (start.x + x) as isize - radius;
-                let ray_position = Self::lhq_sample(opts.samples_per_pixel, &mut rng);
+                let ray_position = Self::lhq_sample(spp, &mut rng);
                 for offset in ray_position {
                     let x = x as Float + offset.0.x;
                     let y = y as Float + offset.0.y;
@@ -211,11 +257,13 @@ impl Camera {
                 }
             }
         }
-        let chunks_rendered = self.num_chunks_completed.fetch_add(1, Relaxed);
-        if chunks_rendered % 100 == 0 {
+        let new_samples = spp as u64 * (TILE_LEN * TILE_LEN) as u64;
+        let samples_rendered = self.samples_rendered.fetch_add(new_samples, Relaxed);
+        if samples_rendered % (1 << 24) < new_samples {
+            let total_samples = self.total_samples(opts.spp);
             println!(
                 "{}% finished",
-                (chunks_rendered as Float * 100. / num_chunks as Float).round() as usize
+                (samples_rendered as f64 * 100. / total_samples as f64).round() as usize
             );
         }
         self.film.lock().unwrap().insert_tile(

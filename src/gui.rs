@@ -193,9 +193,11 @@ impl Gui {
                 .collapsible(false)
                 .show(ui.ctx(), |ui| {
                     ui.horizontal(|ui| {
+                        ui.add_space(160.);
                         if ui.button("No").clicked() {
                             self.request_close = false;
                         }
+                        ui.add_space(16.);
                         if ui.input(|i| i.key_pressed(Key::Enter)) || ui.button("Yes").clicked() {
                             self.close = true;
                             self.job.camera.stop.store(true, Relaxed);
@@ -270,7 +272,7 @@ impl eframe::App for Gui {
                 egui::MenuBar::new().ui(ui, |ui| {
                     ui.menu_button("File", |ui| {
                         if ui
-                            .add_enabled(self.elapsed.is_some(), Button::new("Save"))
+                            .add_enabled(self.elapsed.is_some(), Button::new("🖫 Save"))
                             .clicked()
                         {
                             let film = self.job.camera.film.lock().unwrap();
@@ -279,13 +281,15 @@ impl eframe::App for Gui {
                                 self.error = Some(e.to_string());
                             }
                         }
+                        ui.separator();
                         if ui
-                            .add_enabled(self.elapsed.is_some(), Button::new("Save As"))
+                            .add_enabled(self.elapsed.is_some(), Button::new("🖫 Save As"))
                             .clicked()
                         {
                             self.file_dialog.save_file();
                         }
-                        if ui.button("Quit").clicked() {
+                        ui.separator();
+                        if ui.button("🗙 Quit").clicked() {
                             self.request_close = true;
                         }
                     })

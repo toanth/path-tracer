@@ -4,6 +4,7 @@ use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::rand::RandEngine;
 use crate::ray::Ray;
+use arrayvec::ArrayVec;
 use std::sync::Arc;
 
 #[derive(Debug, Copy, Clone)]
@@ -154,41 +155,43 @@ impl BVHNode {
         mut valid_t: Interval,
         objects: &'a [Arc<dyn Object>],
         nodes: &'a [BVHNode],
-        idx: usize,
         rng: &mut RandEngine,
     ) -> Option<Intersection<'a>> {
-        let this = &nodes[idx];
-        if !this.bbox.hit(ray, valid_t) {
-            return None;
-        }
-        match &this.nested {
-            BVHNodeImpl::Inner(right) => {
-                let [first, second] = if negative[right.axis as usize] {
-                    [right.right as usize, idx + 1]
-                } else {
-                    [idx + 1, right.right as usize]
+        let mut vec = ArrayVec::<u32, 128>::new();
+        let mut res = None;
+        let mut idx = 0;
+        loop {
+            let this = &nodes[idx as usize];
+            if !this.bbox.hit(ray, valid_t) {
+                let Some(i) = vec.pop() else {
+                    return res;
                 };
-                if let Some(res) =
-                    Self::intersect(ray, negative, valid_t.clone(), objects, nodes, first, rng)
-                {
-                    debug_assert!(res.t <= valid_t.last);
-                    valid_t.last = res.t;
-                    Self::intersect(ray, negative, valid_t, objects, nodes, second, rng)
-                        .or(Some(res))
-                } else {
-                    Self::intersect(ray, negative, valid_t, objects, nodes, second, rng)
-                }
+                idx = i;
+                continue;
             }
-            BVHNodeImpl::Leaf(leaf) => {
-                let mut res = None;
-                for obj in &objects[leaf.start as usize..leaf.end as usize] {
-                    if let Some(isect) = obj.intersect(ray, valid_t.clone(), rng) {
-                        this.dbg_assert_leaf_hit(obj, ray, valid_t, &isect);
-                        valid_t.last = isect.t;
-                        res = Some(isect);
-                    }
+            match &this.nested {
+                BVHNodeImpl::Inner(right) => {
+                    let [first, second] = if negative[right.axis as usize] {
+                        [right.right, idx + 1]
+                    } else {
+                        [idx + 1, right.right]
+                    };
+                    vec.push(second);
+                    idx = first;
                 }
-                res
+                BVHNodeImpl::Leaf(leaf) => {
+                    for obj in &objects[leaf.start as usize..leaf.end as usize] {
+                        if let Some(isect) = obj.intersect(ray, valid_t.clone(), rng) {
+                            this.dbg_assert_leaf_hit(obj, ray, valid_t, &isect);
+                            valid_t.last = isect.t;
+                            res = Some(isect);
+                        }
+                    }
+                    let Some(i) = vec.pop() else {
+                        return res;
+                    };
+                    idx = i;
+                }
             }
         }
     }
@@ -294,7 +297,6 @@ impl Object for BVH {
             valid_t,
             &self.objects,
             &self.nodes,
-            0,
             rng,
         )
     }

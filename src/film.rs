@@ -1,6 +1,7 @@
 use crate::common::float64::Float;
 use crate::spectrum::{Spectrum, WaveLenCnt};
 use image::{Rgb, Rgb32FImage, RgbImage, Rgba, RgbaImage};
+use itertools::Itertools;
 
 pub const TILE_LEN: usize = 16;
 
@@ -52,6 +53,24 @@ impl Film {
     pub fn pixel_normalized(&self, x: usize, y: usize) -> Spectrum {
         let (p, w) = self.pixels[x + y * self.width];
         p / w
+    }
+
+    // Useful if the "colors" are actually debug info like number of bounces
+    pub fn normalize_max(&self) -> Self {
+        let counts = self
+            .pixels
+            .iter()
+            .map(|(p, w)| (*p / *w).0.max())
+            .collect_vec();
+        let max = *counts.iter().max_by(|a, b| a.total_cmp(b)).unwrap() as WaveLenCnt;
+
+        eprintln!("Normalizing, max = {max}");
+        let mut res = Self::new(self.width, self.height);
+        res.pixels.iter_mut().zip(counts).for_each(|((p, w), l)| {
+            *p = Spectrum::repeat(l as WaveLenCnt / max);
+            *w = 1.;
+        });
+        res
     }
 
     pub fn to_rgba_float_image(&self) -> Rgb32FImage {

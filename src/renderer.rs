@@ -1,12 +1,12 @@
 use crate::bsdf::ScatterType;
-use crate::camera::RenderOpts;
+use crate::camera::{DebugInfo, RenderOpts};
 use crate::common::Float;
 use crate::object::Object;
 use crate::pdf::{HittablePdf, MixturePdf, Pdf};
 use crate::rand::RandEngine;
 use crate::ray::Ray;
 use crate::scene::Scene;
-use crate::spectrum::Spectrum;
+use crate::spectrum::{Spectrum, WaveLenCnt};
 use rand::RngExt;
 
 #[derive(Debug)]
@@ -14,6 +14,7 @@ pub struct Renderer<'a> {
     scene: &'a Scene,
     min_rr_depth: usize,
     max_depth: usize,
+    debug_info: DebugInfo,
 }
 
 impl<'a> Renderer<'a> {
@@ -24,6 +25,7 @@ impl<'a> Renderer<'a> {
             scene,
             min_rr_depth,
             max_depth,
+            debug_info: opts.debug_info,
         }
     }
 
@@ -43,7 +45,19 @@ impl<'a> Renderer<'a> {
                     .unwrap()
             });
             let emission = isect.bsdf.emission(&isect);
-            res += emission * beta;
+            match self.debug_info {
+                DebugInfo::None => res += emission * beta,
+                DebugInfo::NumBounces => {}
+                DebugInfo::NumAABBIntersections => res += Spectrum::repeat(isect.debug_cnt / 32.),
+                DebugInfo::Normals => {
+                    res = Spectrum::from_rgb_float(
+                        isect.normal.x + 1.,
+                        isect.normal.y + 1.,
+                        isect.normal.z + 1.,
+                    ) * 0.5;
+                    break;
+                }
+            }
             if depth >= self.max_depth {
                 break;
             }
@@ -77,6 +91,9 @@ impl<'a> Renderer<'a> {
             let scattering_pdf = isect.bsdf.pdf(&ray, &isect, &scattered);
             beta *= scattering_pdf / (pdf_value + 1e-9);
             ray = scattered;
+        }
+        if self.debug_info == DebugInfo::NumBounces {
+            res = Spectrum::repeat(depth as WaveLenCnt / 4.);
         }
         res
     }

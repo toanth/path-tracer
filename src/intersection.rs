@@ -2,6 +2,7 @@ use crate::bsdf::Bsdf;
 use crate::common::Float;
 use crate::geo::{Normal, Pos, Uv};
 use crate::ray::Ray;
+use crate::spectrum::WaveLenCnt;
 
 #[derive(Debug, Clone)]
 pub struct Intersection<'a> {
@@ -12,6 +13,7 @@ pub struct Intersection<'a> {
     pub front_face: bool,
     pub bsdf: &'a Bsdf,
     pub uv: Uv,
+    pub debug_cnt: WaveLenCnt,
 }
 
 impl<'a> Intersection<'a> {
@@ -28,6 +30,7 @@ impl<'a> Intersection<'a> {
             front_face,
             bsdf,
             uv,
+            debug_cnt: 0.,
         }
     }
 }

@@ -1,4 +1,5 @@
 #![feature(adt_const_params)]
+#![feature(sort_floats)]
 extern crate core;
 
 mod bsdf;
@@ -28,7 +29,7 @@ mod texture;
 mod transform;
 
 use crate::bsdf::{Bsdf, Dielectric, DiffuseLight, Lambertian, Metal};
-use crate::camera::{Camera, CameraOpts, RenderOpts};
+use crate::camera::{Camera, CameraOpts, DebugInfo, RenderOpts};
 use crate::common::{Degree, Float, Res, Vec3};
 use crate::export::write_ppm;
 use crate::film::Film;
@@ -879,6 +880,7 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
                 min_rr_depth: 1,
                 num_threads: None,
                 interactive: false,
+                debug_info: DebugInfo::default(),
             },
             &mut rng,
         )?,
@@ -893,6 +895,7 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
                 min_rr_depth: 1,
                 num_threads: None,
                 interactive: false,
+                debug_info: DebugInfo::default(),
             },
             &mut rng,
         )?,

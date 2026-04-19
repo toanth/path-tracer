@@ -52,9 +52,17 @@ impl<const N: usize> SpectrumWith<N> {
         Self::repeat(1.)
     }
 
+    pub fn luminance(&self) -> Float {
+        self.to_xzy().luminance()
+    }
+
     pub fn from_rgb(r: WaveLenCnt, g: WaveLenCnt, b: WaveLenCnt) -> Self {
         assert_eq!(N, 3, "TODO: Implement actual conversion");
         Self(SpectrumImpl::from_column_slice(&[r, g, b]))
+    }
+
+    pub fn from_rgb_float(r: Float, g: Float, b: Float) -> Self {
+        Self::from_rgb(r as WaveLenCnt, g as WaveLenCnt, b as WaveLenCnt)
     }
 
     pub fn new_from_samples(samples: &[WaveLenCnt], wavelengths: &[Wavelength]) -> Self {
@@ -119,6 +127,7 @@ impl<const N: usize> SpectrumWith<N> {
         debug_assert!(self.is_ok(), "{self}")
     }
 
+    // TODO: Probably incorrect; test
     pub fn to_xzy(&self) -> XYZColor {
         let cie = CIE_XYZ.deref();
         let mut res = XYZColor(Vector3::default());
@@ -222,6 +231,10 @@ impl XYZColor {
         );
         RGBCol(matrix * self.0)
     }
+
+    pub fn luminance(&self) -> Float {
+        self.0.y as Float
+    }
 }
 
 impl RGBCol {
@@ -233,6 +246,10 @@ impl RGBCol {
             0.019334, 0.119193, 0.950227,
         );
         XYZColor(matrix * self.0)
+    }
+
+    pub fn luminance(&self) -> Float {
+        self.to_xyz().luminance()
     }
 
     pub fn r_f(&self) -> WaveLenCnt {

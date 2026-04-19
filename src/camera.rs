@@ -7,6 +7,7 @@ use crate::ray::Ray;
 use crate::renderer::Renderer;
 use crate::scene::Scene;
 use crate::spectrum::Spectrum;
+use derive_more::Display;
 use itertools::Itertools;
 use nalgebra::{Matrix3, Rotation3};
 use rand::prelude::SliceRandom;
@@ -19,6 +20,16 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
+use strum_macros::EnumIter;
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Default, Display, EnumIter)]
+pub enum DebugInfo {
+    #[default]
+    None,
+    NumBounces,
+    NumAABBIntersections,
+    Normals,
+}
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct RenderOpts {
@@ -32,6 +43,8 @@ pub struct RenderOpts {
     pub num_threads: Option<usize>,
     /// If true, the ray tracer will iterate repeatedly over the image, with smaller spp per iteration
     pub interactive: bool,
+    /// Unless `None`, the image records the average time the specified event happened instead of the color
+    pub debug_info: DebugInfo,
 }
 
 impl RenderOpts {
@@ -42,6 +55,7 @@ impl RenderOpts {
             min_rr_depth: 1,
             num_threads: None,
             interactive: false,
+            debug_info: DebugInfo::None,
         }
     }
 

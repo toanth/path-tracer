@@ -4,6 +4,7 @@ use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::rand::RandEngine;
 use crate::ray::Ray;
+use crate::spectrum::WaveLenCnt;
 use arrayvec::ArrayVec;
 use std::sync::Arc;
 
@@ -160,15 +161,17 @@ impl BVHNode {
         let mut vec = ArrayVec::<u32, 128>::new();
         let mut res = None;
         let mut idx = 0;
+        let mut num_hits = 0;
         loop {
             let this = &nodes[idx as usize];
             if !this.bbox.hit(ray, valid_t) {
                 let Some(i) = vec.pop() else {
-                    return res;
+                    break;
                 };
                 idx = i;
                 continue;
             }
+            num_hits += 1;
             match &this.nested {
                 BVHNodeImpl::Inner(right) => {
                     let [first, second] = if negative[right.axis as usize] {
@@ -188,12 +191,16 @@ impl BVHNode {
                         }
                     }
                     let Some(i) = vec.pop() else {
-                        return res;
+                        break;
                     };
                     idx = i;
                 }
             }
         }
+        if let Some(res) = &mut res {
+            res.debug_cnt = num_hits as WaveLenCnt;
+        }
+        res
     }
 
     fn dbg_assert_leaf_hit(

@@ -1,11 +1,10 @@
-use crate::camera::{Camera, CameraOpts, RenderOpts};
+use crate::camera::{Camera, CameraOpts, DebugInfo, RenderOpts};
 use crate::common::{Res, Vec3};
-use crate::export::{write_image, write_ppm};
+use crate::export::{write_greyscale_dbg, write_image, write_ppm};
 use crate::{RenderJob, Scenes, select_scene};
 use eframe::{Frame, egui};
 use egui::{
-    Button, ColorImage, ComboBox, Image, Key, Label, Panel, ProgressBar, ScrollArea, Slider, Ui,
-    Widget,
+    Button, ColorImage, ComboBox, Image, Key, Panel, ProgressBar, ScrollArea, Slider, Ui, Widget,
 };
 use egui_file_dialog::FileDialog;
 use std::sync::atomic::Ordering::Relaxed;
@@ -69,7 +68,9 @@ impl Gui {
 
     fn start_render_scene(&mut self, scene: Scenes) -> Res<JoinHandle<()>> {
         self.job.camera.stop.store(true, Relaxed);
+        let debug = self.job.render_opts.debug_info;
         self.job = select_scene(scene)?;
+        self.job.render_opts.debug_info = debug;
         self.original_camera = self.cam_opts().clone();
         self.start_render()
     }
@@ -146,12 +147,21 @@ impl Gui {
                 .text("Min RR Depth")
                 .ui(ui);
 
+            let mut debug_count = self.job.render_opts.debug_info;
+            ComboBox::from_label("Debug")
+                .selected_text(debug_count.to_string())
+                .show_ui(ui, |ui| {
+                    for opt in DebugInfo::iter() {
+                        ui.selectable_value(&mut debug_count, opt, opt.to_string());
+                    }
+                });
             let opts = RenderOpts {
                 spp,
                 max_depth,
                 min_rr_depth,
                 num_threads: Some(num_threads),
                 interactive: true,
+                debug_info: debug_count,
             };
             if opts != self.job.render_opts {
                 self.job.camera.stop.store(true, Relaxed);
@@ -287,6 +297,14 @@ impl eframe::App for Gui {
                             .clicked()
                         {
                             self.file_dialog.save_file();
+                        }
+                        ui.separator();
+                        if ui.add_enabled(self.elapsed.is_some(), Button::new("Save greyscale")).clicked() {
+                            let film = self.job.camera.film.lock().unwrap();
+                            let path = std::path::Path::new("output.ppm");
+                            if let Err(e) = write_greyscale_dbg(&*film, path) {
+                                self.error = Some(e.to_string());
+                            }
                         }
                         ui.separator();
                         if ui.button("🗙 Quit").clicked() {

@@ -364,17 +364,39 @@ impl AABB {
     }
 
     // see <https://tavianator.com/2011/ray_box.html>
-    pub fn hit(&self, ray: &Ray, ray_t: Interval) -> bool {
+    #[inline(always)]
+    fn hit_impl(&self, ray: &Ray, ray_t: Interval) -> (Vec3, Vec3) {
         let t0 = (self.min() - ray.o).component_mul(&ray.inv_d);
         let t1 = (self.max() - ray.o).component_mul(&ray.inv_d);
 
         let t_min = Vec3::new(t0.x.min(t1.x), t0.y.min(t1.y), t0.z.min(t1.z));
         let t_max = Vec3::new(t0.x.max(t1.x), t0.y.max(t1.y), t0.z.max(t1.z));
+        (t_min, t_max)
+    }
+
+    // see <https://tavianator.com/2011/ray_box.html>
+    pub fn hit(&self, ray: &Ray, ray_t: Interval) -> bool {
+        let (t_min, t_max) = self.hit_impl(ray, ray_t);
         // see <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#ConservativeRayndashBoundsIntersections>
         // t_max *= 1. + 2. * gamma(3);
         let t_min = t_min.max().max(ray_t.start);
         let t_max = t_max.min().min(ray_t.last);
         t_min <= t_max
+    }
+
+    pub fn bb_edge(&self, ray: &Ray, ray_t: Interval) -> bool {
+        let (t_min, t_max) = self.hit_impl(ray, ray_t);
+        let f = |t1: Float, t2: Float, axis: usize| {
+            (t1 - t2).abs() <= 1e-2 && (t_min[axis] - 1e-2..=t_max[axis] + 1e-2).contains(&t1)
+        };
+        [(0, 1), (0, 2), (1, 2), (1, 0), (2, 0), (2, 1)]
+            .into_iter()
+            .any(|(axis1, axis2)| {
+                let a = 3 - axis1 - axis2;
+                f(t_min[axis1], t_min[axis2], a)
+                    || f(t_min[axis1], t_max[axis2], a)
+                    || f(t_max[axis1], t_max[axis2], a)
+            })
     }
 }
 

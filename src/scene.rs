@@ -85,4 +85,9 @@ impl Scene {
         let valid_t = (1e-5..=Float::INFINITY).into();
         self.bvh.intersect(ray, valid_t, rng)
     }
+
+    pub fn intersect_bb_edge(&self, ray: &Ray) -> bool {
+        let valid_t = (1e-5..=Float::INFINITY).into();
+        self.bvh.dbg_intersect_bbox_edge(ray, valid_t)
+    }
 }

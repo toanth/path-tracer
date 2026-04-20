@@ -34,6 +34,7 @@ impl<'a> Renderer<'a> {
         let mut depth = 0;
         let mut beta = Spectrum::white();
         let mut res = Spectrum::black();
+        let camera_ray = ray.clone();
         loop {
             if beta.is_black() {
                 break;
@@ -46,7 +47,7 @@ impl<'a> Renderer<'a> {
             });
             let emission = isect.bsdf.emission(&isect);
             match self.debug_info {
-                DebugInfo::None => res += emission * beta,
+                DebugInfo::None | DebugInfo::ShowAABBs => res += emission * beta,
                 DebugInfo::NumBounces => {}
                 DebugInfo::NumAABBIntersections => res += Spectrum::repeat(isect.debug_cnt / 32.),
                 DebugInfo::Normals => {
@@ -62,6 +63,7 @@ impl<'a> Renderer<'a> {
                 break;
             }
             if depth >= self.min_rr_depth {
+                // TODO: Different clamp bounds?
                 let rr_p = (beta.0.max() as Float).clamp(0.01, 1.);
                 if rng.random_bool(rr_p as f64) {
                     beta *= 1. / rr_p;
@@ -94,6 +96,10 @@ impl<'a> Renderer<'a> {
         }
         if self.debug_info == DebugInfo::NumBounces {
             res = Spectrum::repeat(depth as WaveLenCnt / 4.);
+        } else if self.debug_info == DebugInfo::ShowAABBs {
+            if self.scene.intersect_bb_edge(&camera_ray) {
+                res += Spectrum::from_rgb(1., 0., 0.);
+            }
         }
         res
     }

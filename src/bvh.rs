@@ -283,6 +283,12 @@ impl BVH {
         }
         isect
     }
+
+    pub fn dbg_intersect_bbox_edge(&self, ray: &Ray, valid_t: Interval) -> bool {
+        self.nodes
+            .iter()
+            .any(|n| matches!(n.nested, BVHNodeImpl::Leaf(_)) && n.bbox.bb_edge(ray, valid_t))
+    }
 }
 
 impl Object for BVH {

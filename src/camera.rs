@@ -28,6 +28,7 @@ pub enum DebugInfo {
     None,
     NumBounces,
     NumAABBIntersections,
+    ShowAABBs,
     Normals,
 }
 

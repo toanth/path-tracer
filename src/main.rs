@@ -204,9 +204,7 @@ fn bouncing_spheres() -> RenderJob {
     opts.shutter_open = 0.2; //0.5;
     let camera = Camera::new(opts);
 
-    let mut opts = RenderOpts::new(500);
-    opts.num_threads = Some(1);
-
+    let opts = RenderOpts::new(500);
     RenderJob::new(scene, camera, opts)
 }
 
@@ -246,7 +244,9 @@ fn earth() -> Res<RenderJob> {
     opts.look_from = Pos::new(0., 0., 12.);
     opts.look_at = Pos::new(0., 0., 0.);
     let camera = Camera::new(opts);
-    Ok(RenderJob::new(scene, camera, RenderOpts::new(100)))
+    let mut opts = RenderOpts::new(100);
+    opts.num_threads = Some(1);
+    Ok(RenderJob::new(scene, camera, opts))
 }
 
 fn perlin_spheres() -> RenderJob {

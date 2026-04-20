@@ -61,7 +61,7 @@ impl Object for EnvMap {
     ) -> Option<Intersection<'_>> {
         let t = Float::INFINITY;
         let p = Pos::from(ray.d.vec());
-        let r = FRAC_1_PI * p.z.clamp(0., 1.).acos() / (p.x * p.x + p.y * p.y + 1e-6).sqrt();
+        let r = FRAC_1_PI * p.z.clamp(-1., 1.).acos() / (p.x * p.x + p.y * p.y + 1e-6).sqrt();
         let uv = Uv::new(p.x * r / 2. + 0.5, p.y * r / 2. + 0.5);
         debug_assert!(
             (0. ..=1.).contains(&uv[0]) && (0. ..=1.).contains(&uv[0]),

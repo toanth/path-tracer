@@ -30,6 +30,16 @@ pub enum DebugInfo {
     NumAABBIntersections,
     ShowAABBs,
     Normals,
+    DistanceToCam,
+}
+
+impl DebugInfo {
+    pub fn greyscale(&self) -> bool {
+        match self {
+            DebugInfo::None | DebugInfo::ShowAABBs | DebugInfo::Normals => false,
+            _ => true,
+        }
+    }
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]

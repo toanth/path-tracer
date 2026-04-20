@@ -40,6 +40,6 @@ pub fn write_ppm(image: &Film, output_file: &Path) -> Res<()> {
 }
 
 pub fn write_greyscale_dbg(image: &Film, output_file: &Path) -> Res<()> {
-    let image = image.normalize_max();
+    let image = image.normalize_min_max();
     write_ppm(&image, output_file)
 }

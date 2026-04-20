@@ -356,7 +356,13 @@ impl eframe::App for Gui {
 
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    let img = self.job.camera.film.lock().unwrap().to_rgba_image();
+                    let image = self.job.camera.film.lock().unwrap();
+                    let img = if self.job.render_opts.debug_info.greyscale(){
+                        image.normalize_min_max().to_rgba_image()
+                    } else {
+                        image.to_rgba_image()
+                    };
+                    drop(image);
                     let img = ColorImage::from_rgba_unmultiplied(
                         [img.width() as _, img.height() as _],
                         &img,
@@ -369,8 +375,9 @@ impl eframe::App for Gui {
                     img_size.x = img_size.x.min(img_size.y * ratio);
                     let img = img.maintain_aspect_ratio(true).fit_to_exact_size(img_size);
                     ui.add(img);
-                    ui.request_repaint_after(Duration::from_millis(200));
-
+                    if self.elapsed.is_none() {
+                        ui.request_repaint_after(Duration::from_millis(200));
+                    }
                     let total_samples = self.job.camera.total_samples(self.job.render_opts.spp);
                     ProgressBar::new(
                         (self.job.camera.samples_rendered.load(Relaxed) as f64

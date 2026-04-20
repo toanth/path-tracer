@@ -56,18 +56,19 @@ impl Film {
     }
 
     // Useful if the "colors" are actually debug info like number of bounces
-    pub fn normalize_max(&self) -> Self {
+    pub fn normalize_min_max(&self) -> Self {
         let counts = self
             .pixels
             .iter()
-            .map(|(p, w)| (*p / *w).0.max())
+            .map(|(p, w)| (*p / *w).0.mean())
             .collect_vec();
+        let min = *counts.iter().min_by(|a, b| a.total_cmp(b)).unwrap() as WaveLenCnt;
         let max = *counts.iter().max_by(|a, b| a.total_cmp(b)).unwrap() as WaveLenCnt;
 
-        eprintln!("Normalizing, max = {max}");
+        eprintln!("Normalizing; min = {min}, max = {max}");
         let mut res = Self::new(self.width, self.height);
         res.pixels.iter_mut().zip(counts).for_each(|((p, w), l)| {
-            *p = Spectrum::repeat(l as WaveLenCnt / max);
+            *p = Spectrum::repeat((l as WaveLenCnt - min) / (max - min));
             *w = 1.;
         });
         res

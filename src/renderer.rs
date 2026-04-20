@@ -49,13 +49,17 @@ impl<'a> Renderer<'a> {
             match self.debug_info {
                 DebugInfo::None | DebugInfo::ShowAABBs => res += emission * beta,
                 DebugInfo::NumBounces => {}
-                DebugInfo::NumAABBIntersections => res += Spectrum::repeat(isect.debug_cnt / 32.),
+                DebugInfo::NumAABBIntersections => res += Spectrum::repeat(isect.debug_cnt),
                 DebugInfo::Normals => {
                     res = Spectrum::from_rgb_float(
                         isect.normal.x + 1.,
                         isect.normal.y + 1.,
                         isect.normal.z + 1.,
                     ) * 0.5;
+                    break;
+                }
+                DebugInfo::DistanceToCam => {
+                    res = Spectrum::repeat((isect.point - ray.o).norm() as WaveLenCnt);
                     break;
                 }
             }
@@ -95,7 +99,7 @@ impl<'a> Renderer<'a> {
             ray = scattered;
         }
         if self.debug_info == DebugInfo::NumBounces {
-            res = Spectrum::repeat(depth as WaveLenCnt / 4.);
+            res = Spectrum::repeat(depth as WaveLenCnt);
         } else if self.debug_info == DebugInfo::ShowAABBs {
             if self.scene.intersect_bb_edge(&camera_ray) {
                 res += Spectrum::from_rgb(1., 0., 0.);

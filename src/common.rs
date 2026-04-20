@@ -31,6 +31,13 @@ pub fn gamma(n: usize) -> Float {
     n * Float::EPSILON / (1. - n * Float::EPSILON)
 }
 
+pub fn difference_of_products(a: Float, b: Float, c: Float, d: Float) -> Float {
+    let cd = c * d;
+    let res = a.mul_add(b, -cd);
+    let error = (-c).mul_add(d, cd);
+    res + error
+}
+
 pub type Vec2 = nalgebra::Vector2<Float>;
 pub type Vec3 = nalgebra::Vector3<Float>;
 

@@ -27,6 +27,7 @@ mod spectrum;
 mod sphere;
 mod texture;
 mod transform;
+mod triangle;
 
 use crate::bsdf::{Bsdf, Dielectric, DiffuseLight, Lambertian, Metal};
 use crate::camera::{Camera, CameraOpts, DebugInfo, RenderOpts};
@@ -436,7 +437,8 @@ fn cornell_box() -> RenderJob {
     scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
     scene.finish();
 
-    let mut opts = CameraOpts::ratio(600, 1.);
+    // let mut opts = CameraOpts::ratio(600, 1.);
+    let mut opts = CameraOpts::ratio(1920, 16. / 9.);
     opts.vfov = 40.;
     opts.look_from = Pos::new(278., 278., -800.);
     opts.look_at = Pos::new(278., 278., 0.);

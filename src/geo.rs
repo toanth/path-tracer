@@ -375,6 +375,7 @@ impl AABB {
     }
 
     // see <https://tavianator.com/2011/ray_box.html>
+    // TODO: Implement and test speedup for <https://tavianator.com/2022/ray_box_boundary.html>
     pub fn hit(&self, ray: &Ray, ray_t: Interval) -> bool {
         let (t_min, t_max) = self.hit_impl(ray, ray_t);
         // see <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#ConservativeRayndashBoundsIntersections>

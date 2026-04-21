@@ -1,10 +1,9 @@
 use crate::bsdf::Bsdf;
 use crate::common::{Float, Interval, Vec3};
-use crate::geo::{AABB, INF_RAY, Normal, Pos, Uv, WorldDir, WorldVec};
+use crate::geo::{AABB, INF_RAY, IsectCtxt, Normal, Pos, Uv, WorldDir, WorldVec};
 use crate::instance::Instance;
 use crate::intersection::Intersection;
 use crate::object::Object;
-use crate::rand::RandEngine;
 use crate::ray::Ray;
 use rand::RngExt;
 use std::sync::Arc;
@@ -63,7 +62,7 @@ impl Object for Quad {
         &self,
         ray: &Ray,
         valid_t: Interval,
-        _rng: &mut RandEngine,
+        _ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
         let denom = self.normal.dot(&ray.d);
         if denom.abs() < 1e-8 {
@@ -88,8 +87,8 @@ impl Object for Quad {
         ))
     }
 
-    fn pdf_value(&self, ray: &Ray, rng: &mut RandEngine) -> Float {
-        let Some(isect) = self.intersect(&ray, INF_RAY, rng) else {
+    fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt) -> Float {
+        let Some(isect) = self.intersect(&ray, INF_RAY, ctxt) else {
             return 0.0;
         };
         let dist_sq = isect.t * isect.t;
@@ -97,8 +96,9 @@ impl Object for Quad {
         dist_sq / (cosine * self.area) + 1e-8
     }
 
-    fn random(&self, origin: &Pos, _time: Float, rng: &mut RandEngine) -> WorldDir {
-        let p = self.q + rng.random::<Float>() * self.u.0 + rng.random::<Float>() * self.v.0;
+    fn random(&self, origin: &Pos, _time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
+        let p =
+            self.q + ctxt.rng.random::<Float>() * self.u.0 + ctxt.rng.random::<Float>() * self.v.0;
         WorldDir::from_vec(p - origin)
     }
 }

@@ -1,14 +1,11 @@
 use crate::common::{Float, Interval, Vec3, difference_of_products};
-use crate::geo::{AABB, Normal, Pos, Uv};
+use crate::geo::{AABB, IsectCtxt, Normal, Pos, Uv};
 use crate::intersection::Intersection;
 use crate::object::Object;
-use crate::rand::RandEngine;
 use crate::ray::Ray;
-use nalgebra::Translation;
 
 #[derive(Debug)]
 pub struct TriangleMesh {
-    pub num_triangles: usize,
     pub vertices: Vec<Pos>,
     pub normals: Vec<Vec3>,
     pub uvs: Vec<Uv>,
@@ -51,7 +48,7 @@ impl Object for Triangle {
         &self,
         ray: &Ray,
         valid_t: Interval,
-        _rng: &mut RandEngine,
+        _ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
         todo!()
     }
@@ -115,7 +112,6 @@ pub fn triangle_intersect(ray: &Ray, valid_t: Interval, v: &[Pos]) -> Option<Tri
     let b = e * inv_det;
     let t = t_scaled * inv_det;
     Some(TriangleIsect { b, t })
-    // TODO: Distance debug info
 }
 fn permute(mut vec: Vec3, idx: [usize; 3]) -> Vec3 {
     Vec3::new(vec[idx[0]], vec[idx[1]], vec[idx[2]])

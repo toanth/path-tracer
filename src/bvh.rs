@@ -1,8 +1,7 @@
 use crate::common::{Float, Interval, IntervalTrait};
-use crate::geo::{AABB, Axis};
+use crate::geo::{AABB, Axis, IsectCtxt};
 use crate::intersection::Intersection;
 use crate::object::Object;
-use crate::rand::RandEngine;
 use crate::ray::Ray;
 use crate::spectrum::WaveLenCnt;
 use arrayvec::ArrayVec;
@@ -156,7 +155,7 @@ impl BVHNode {
         mut valid_t: Interval,
         objects: &'a [Arc<dyn Object>],
         nodes: &'a [BVHNode],
-        rng: &mut RandEngine,
+        ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'a>> {
         let mut vec = ArrayVec::<u32, 128>::new();
         let mut res = None;
@@ -184,7 +183,7 @@ impl BVHNode {
                 }
                 BVHNodeImpl::Leaf(leaf) => {
                     for obj in &objects[leaf.start as usize..leaf.end as usize] {
-                        if let Some(isect) = obj.intersect(ray, valid_t.clone(), rng) {
+                        if let Some(isect) = obj.intersect(ray, valid_t.clone(), ctxt) {
                             this.dbg_assert_leaf_hit(obj, ray, valid_t, &isect);
                             valid_t.last = isect.t;
                             res = Some(isect);
@@ -231,7 +230,8 @@ impl BVHNode {
 #[derive(Debug)]
 pub struct BVH {
     // Arc instead of Box to implement ObjList without unsafe
-    objects: Vec<Arc<dyn Object>>,
+    // TODO: Store an enum of Triangle and Box<dyn Object>?
+    pub objects: Vec<Arc<dyn Object>>,
     nodes: Vec<BVHNode>,
     bbox: AABB,
 }
@@ -271,11 +271,11 @@ impl BVH {
         &self,
         ray: &Ray,
         valid_t: Interval,
-        rng: &mut RandEngine,
+        ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
         let mut isect: Option<Intersection> = None;
         for o in &self.objects {
-            if let Some(res) = o.intersect(ray, valid_t, rng) {
+            if let Some(res) = o.intersect(ray, valid_t, ctxt) {
                 if isect.as_ref().is_none_or(|i| i.t > res.t) {
                     isect = Some(res);
                 }
@@ -300,7 +300,7 @@ impl Object for BVH {
         &self,
         ray: &Ray,
         valid_t: Interval,
-        rng: &mut RandEngine,
+        ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
         let negative = ray.inv_d.map(|d| d < 0.);
         // return self.dbg_intersect_slow(ray, valid_t);
@@ -310,7 +310,7 @@ impl Object for BVH {
             valid_t,
             &self.objects,
             &self.nodes,
-            rng,
+            ctxt,
         )
     }
 }

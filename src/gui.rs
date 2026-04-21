@@ -88,7 +88,10 @@ impl Gui {
 
     fn text(&mut self, ui: &mut Ui) {
         ui.vertical(|ui| {
-            if ui.button("Reset Camera").clicked() && *self.cam_opts() != self.original_camera {
+            let button = ui
+                .button("Reset Camera")
+                .on_hover_text("Resets the camera to scene default");
+            if button.clicked() && *self.cam_opts() != self.original_camera {
                 self.job.camera.stop.store(true, Relaxed);
                 self.job.camera = Camera::new(self.original_camera.clone());
                 self.start_render().unwrap();
@@ -178,6 +181,10 @@ impl Gui {
                     "Started rendering {:.1}s ago",
                     self.render_start.elapsed().as_secs_f64()
                 ));
+                if ui.button("Stop").on_hover_text("Stop rendering").clicked() {
+                    self.job.camera.stop.store(true, Relaxed);
+                    self.elapsed = Some(self.render_start.elapsed());
+                }
             } else {
                 if self.elapsed.is_none() {
                     self.elapsed = Some(self.render_start.elapsed());
@@ -307,7 +314,7 @@ impl eframe::App for Gui {
                             }
                         }
                         ui.separator();
-                        if ui.button("🗙 Quit").clicked() {
+                        if ui.button("🗙 Quit").on_hover_text("Exit the program").clicked() {
                             self.request_close = true;
                         }
                     })

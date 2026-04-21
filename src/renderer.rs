@@ -1,9 +1,9 @@
 use crate::bsdf::ScatterType;
 use crate::camera::{DebugInfo, RenderOpts};
 use crate::common::Float;
+use crate::geo::IsectCtxt;
 use crate::object::Object;
 use crate::pdf::{HittablePdf, MixturePdf, Pdf};
-use crate::rand::RandEngine;
 use crate::ray::Ray;
 use crate::scene::Scene;
 use crate::spectrum::{Spectrum, WaveLenCnt};
@@ -30,7 +30,7 @@ impl<'a> Renderer<'a> {
     }
 
     // TODO: Path regularization?
-    pub fn trace(&self, mut ray: Ray, rng: &mut RandEngine) -> Spectrum {
+    pub fn trace(&self, mut ray: Ray, ctxt: &mut IsectCtxt) -> Spectrum {
         let mut depth = 0;
         let mut beta = Spectrum::white();
         let mut res = Spectrum::black();
@@ -39,10 +39,10 @@ impl<'a> Renderer<'a> {
             if beta.is_black() {
                 break;
             }
-            let isect = self.scene.intersect(&ray, rng).unwrap_or_else(|| {
+            let isect = self.scene.intersect(&ray, ctxt).unwrap_or_else(|| {
                 self.scene
                     .env_map
-                    .intersect(&ray, (0. ..=Float::INFINITY).into(), rng)
+                    .intersect(&ray, (0. ..=Float::INFINITY).into(), ctxt)
                     .unwrap()
             });
             let emission = isect.bsdf.emission(&isect);
@@ -69,7 +69,7 @@ impl<'a> Renderer<'a> {
             if depth >= self.min_rr_depth {
                 // TODO: Different clamp bounds?
                 let rr_p = (beta.0.max() as Float).clamp(0.01, 1.);
-                if rng.random_bool(rr_p as f64) {
+                if ctxt.rng.random_bool(rr_p as f64) {
                     beta *= 1. / rr_p;
                 } else {
                     // TODO: Could also return a "guess", as long as we subtract that from the non-terminated case it's still unbiased
@@ -77,7 +77,7 @@ impl<'a> Renderer<'a> {
                 }
             }
             depth += 1;
-            let Some(res) = isect.bsdf.scatter(&isect, rng) else {
+            let Some(res) = isect.bsdf.scatter(&isect, &mut ctxt.rng) else {
                 break;
             };
 
@@ -91,7 +91,9 @@ impl<'a> Renderer<'a> {
             };
             let light_pdf = HittablePdf::new(&self.scene.lights, isect.point, ray.time);
             let mixture_pdf = MixturePdf::new(&light_pdf, &surface_pdf);
-            let (dir, pdf_value) = mixture_pdf.generate(rng);
+            let (dir, pdf_value) = mixture_pdf.generate(ctxt);
+            // TODO: offset along the normal, adjusted by normal direction. Something like
+            // `if dir.dot(&normal) < 0 { normal *= -1.; } let p = p + normal * SMALL_FACTOR; Can then remove min_t value
             let scattered = Ray::new(isect.point, dir, ray.time);
             // let pdf_value = mixture_pdf.value(dir);
             let scattering_pdf = isect.bsdf.pdf(&ray, &isect, &scattered);

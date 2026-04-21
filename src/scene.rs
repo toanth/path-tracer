@@ -1,22 +1,20 @@
 use crate::bvh::BVH;
 use crate::common::Float;
-use crate::geo::AABB;
+use crate::geo::{AABB, IsectCtxt};
 use crate::intersection::Intersection;
 use crate::object::{EnvMap, ObjList, Object};
-use crate::rand::RandEngine;
 use crate::ray::Ray;
 use crate::spectrum::Spectrum;
 use crate::texture::TextureStore;
+use crate::triangle::TriangleMesh;
 use std::mem;
 use std::sync::Arc;
 
 #[derive(Debug)]
 pub struct Scene {
-    // TODO: remove
-    objects: Vec<Arc<dyn Object>>,
+    pub meshes: Vec<TriangleMesh>,
     bvh: BVH,
     pub env_map: Arc<EnvMap>,
-    bbox: AABB,
     store: TextureStore,
     pub lights: ObjList,
 }
@@ -34,11 +32,10 @@ impl Scene {
         let light = ObjList::single(env_map.clone());
         Self {
             bvh: BVH::empty(),
-            objects: Vec::new(),
             env_map,
-            bbox,
             store: TextureStore::default(),
             lights: light,
+            meshes: vec![],
         }
     }
 
@@ -47,12 +44,10 @@ impl Scene {
         let env_map = EnvMap::uniform(Spectrum::black(), &mut store);
         let env_map = Arc::new(env_map);
         let light = ObjList::single(env_map.clone());
-        let bbox = AABB::invalid();
         let scene = Self {
-            objects: vec![],
+            meshes: vec![],
             bvh: BVH::empty(),
             env_map,
-            bbox,
             store,
             lights: light,
         };
@@ -68,22 +63,18 @@ impl Scene {
     }
 
     pub fn add_arc(&mut self, object: Arc<dyn Object>) {
-        if self.objects.is_empty() {
-            self.bbox = *object.bbox()
-        } else {
-            self.bbox = AABB::bounding(&self.bbox, object.bbox());
-        }
-        self.objects.push(object);
+        self.bvh.objects.push(object);
     }
 
     // TODO: Remove
     pub fn finish(&mut self) {
-        self.bvh = BVH::new(mem::take(&mut self.objects));
+        let vec = mem::take(&mut self.bvh.objects);
+        self.bvh = BVH::new(vec);
     }
 
-    pub fn intersect(&self, ray: &Ray, rng: &mut RandEngine) -> Option<Intersection<'_>> {
+    pub fn intersect(&self, ray: &Ray, ctxt: &mut IsectCtxt) -> Option<Intersection<'_>> {
         let valid_t = (1e-5..=Float::INFINITY).into();
-        self.bvh.intersect(ray, valid_t, rng)
+        self.bvh.intersect(ray, valid_t, ctxt)
     }
 
     pub fn intersect_bb_edge(&self, ray: &Ray) -> bool {

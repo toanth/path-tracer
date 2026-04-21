@@ -1,7 +1,7 @@
 use crate::common::{Float, PI, Vec2, Vec3, degrees_to_radians};
 use crate::film::{Film, TILE_LEN};
 use crate::filter::{Filter, FilterTrait, GaussFilter};
-use crate::geo::{Pos, WorldDir};
+use crate::geo::{IsectCtxt, Pos, WorldDir};
 use crate::rand::{RandEngine, SquareSample, sample_disc};
 use crate::ray::Ray;
 use crate::renderer::Renderer;
@@ -136,7 +136,7 @@ impl Default for CameraOpts {
     fn default() -> Self {
         Self {
             film_size: PixelCoords { x: 400, y: 225 },
-            filter: Filter::Gauss(GaussFilter::new(1., 1.0)),
+            filter: Filter::Gauss(GaussFilter::new(2., 1.0)),
             defocus_angle: 0.,
             focus_dist: 10.,
             look_from: Pos::origin(),
@@ -324,7 +324,12 @@ impl Camera {
                     let time = rng.random::<Float>() * self.opts.shutter_open;
                     debug_assert!((0. ..=self.opts.shutter_open).contains(&time));
                     let ray = Ray::new(origin, dir, time);
-                    let sample = renderer.trace(ray, &mut rng);
+                    let mut ctxt = IsectCtxt {
+                        rng,
+                        meshes: &scene.meshes,
+                    };
+                    let sample = renderer.trace(ray, &mut ctxt);
+                    rng = ctxt.rng;
                     filter.insert(
                         sample,
                         x,

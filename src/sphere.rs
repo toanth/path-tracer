@@ -1,9 +1,11 @@
 use crate::bsdf::Bsdf;
 use crate::common::{Float, Interval, IntervalTrait, PI, Vec3};
-use crate::geo::{AABB, INF_RAY, Normal, ONB, Pos, Uv, VecExtensions, WorldDir, WorldVec};
+use crate::geo::{
+    AABB, INF_RAY, IsectCtxt, Normal, ONB, Pos, Uv, VecExtensions, WorldDir, WorldVec,
+};
 use crate::intersection::Intersection;
 use crate::object::Object;
-use crate::rand::{RandEngine, random_to_sphere};
+use crate::rand::random_to_sphere;
 use crate::ray::{Ray, UnnormalizedRay};
 use nalgebra::Unit;
 use std::mem::swap;
@@ -71,7 +73,7 @@ impl Object for Sphere {
         &self,
         ray: &Ray,
         valid_t: Interval,
-        _rng: &mut RandEngine,
+        _ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
         ray.d.0.dbg_assert_normalized();
         let center = self.mid.at(ray.time);
@@ -124,8 +126,8 @@ impl Object for Sphere {
         Some(isect)
     }
 
-    fn pdf_value(&self, ray: &Ray, rng: &mut RandEngine) -> Float {
-        let Some(isect) = self.intersect(ray, INF_RAY, rng) else {
+    fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt) -> Float {
+        let Some(isect) = self.intersect(ray, INF_RAY, ctxt) else {
             return 0.;
         };
         let dist_sq = isect.t * isect.t;
@@ -134,13 +136,15 @@ impl Object for Sphere {
         1. / solid_angle + 1e-8
     }
 
-    fn random(&self, origin: &Pos, time: Float, rng: &mut RandEngine) -> WorldDir {
+    fn random(&self, origin: &Pos, time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
         let mid = self.mid.at(time);
         let dist = mid - origin;
         let from_mid = Normal::from_vec(mid - origin);
         let uvw = ONB::new(from_mid);
         let dist_sq = dist.norm_squared();
-        WorldDir::unchecked(uvw.transform(random_to_sphere(rng, self.radius, dist_sq).vec()))
+        WorldDir::unchecked(
+            uvw.transform(random_to_sphere(&mut ctxt.rng, self.radius, dist_sq).vec()),
+        )
     }
 }
 
@@ -168,7 +172,8 @@ mod tests {
             WorldDir::from_vec(Vec3::new(1.5, 2.0, 0.0)),
             0.,
         );
-        let isect = sphere.intersect(&ray, UNIVERSE, &mut rng).unwrap();
+        let mut ctxt = IsectCtxt { rng, meshes: &[] };
+        let isect = sphere.intersect(&ray, UNIVERSE, &mut ctxt).unwrap();
         assert!(isect.front_face);
         assert_eq!(isect.point.coords.norm(), 2.0);
         assert!((isect.normal.vec() + ray.d.vec()).norm_squared() <= 1e-6);
@@ -180,7 +185,7 @@ mod tests {
             WorldDir::from_vec(Vec3::new(1.0, 2.0, 3.0)),
             0.,
         );
-        let isect = sphere.intersect(&ray, UNIVERSE, &mut rng).unwrap();
+        let isect = sphere.intersect(&ray, UNIVERSE, &mut ctxt).unwrap();
         assert!(isect.front_face);
         assert!(((center - Pos::origin()).norm() - 2. - isect.t).abs() <= 1e-4);
         assert!((isect.normal.vec() + ray.d.vec()).norm() <= 1e-5);
@@ -190,12 +195,12 @@ mod tests {
             WorldDir::from_vec(Vec3::new(0., 1., 0.)),
             0.,
         );
-        let isect = sphere.intersect(&ray, UNIVERSE, &mut rng).unwrap();
+        let isect = sphere.intersect(&ray, UNIVERSE, &mut ctxt).unwrap();
         assert!(isect.front_face);
         assert_eq!(isect.normal.dot(&ray.d), 0.);
 
         let ray = Ray::new(center, WorldDir::from_vec(Vec3::new(0., 2., 0.)), 0.);
-        let isect = sphere.intersect(&ray, INF_RAY, &mut rng).unwrap();
+        let isect = sphere.intersect(&ray, INF_RAY, &mut ctxt).unwrap();
         assert!(!isect.front_face);
         assert_eq!(ray.d.vec(), -isect.normal.vec());
     }

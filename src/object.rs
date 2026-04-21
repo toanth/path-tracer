@@ -1,8 +1,8 @@
 use crate::bsdf::{Bsdf, DiffuseLight};
 use crate::common::{Degree, FRAC_1_PI, Float, Interval, Vec3, degrees_to_radians};
-use crate::geo::{AABB, Normal, Pos, Uv, WorldDir, WorldVec};
+use crate::geo::{AABB, IsectCtxt, Normal, Pos, Uv, WorldDir, WorldVec};
 use crate::intersection::Intersection;
-use crate::rand::{RandEngine, rand_dir};
+use crate::rand::rand_dir;
 use crate::ray::Ray;
 use crate::spectrum::Spectrum;
 use crate::texture::{SkyboxTexture, SolidColor, Texture, TextureStore};
@@ -17,14 +17,14 @@ pub trait Object: Debug + Send + Sync {
         &self,
         ray: &Ray,
         valid_t: Interval,
-        _rng: &mut RandEngine,
+        _ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>>;
 
-    fn pdf_value(&self, _ray: &Ray, _rng: &mut RandEngine) -> Float {
+    fn pdf_value(&self, _ray: &Ray, _rtxt: &mut IsectCtxt) -> Float {
         0.
     }
 
-    fn random(&self, _origin: &Pos, _time: Float, _rng: &mut RandEngine) -> WorldDir {
+    fn random(&self, _origin: &Pos, _time: Float, _ctxt: &mut IsectCtxt) -> WorldDir {
         WorldDir::normalize(1., 0., 0.)
     }
 }
@@ -57,7 +57,7 @@ impl Object for EnvMap {
         &self,
         ray: &Ray,
         _valid_t: Interval,
-        _rng: &mut RandEngine,
+        _ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
         let t = Float::INFINITY;
         let p = Pos::from(ray.d.vec());
@@ -77,12 +77,12 @@ impl Object for EnvMap {
         ))
     }
 
-    fn pdf_value(&self, _ray: &Ray, _rng: &mut RandEngine) -> Float {
+    fn pdf_value(&self, _ray: &Ray, _ctxt: &mut IsectCtxt) -> Float {
         1.
     }
 
-    fn random(&self, _origin: &Pos, _time: Float, rng: &mut RandEngine) -> WorldDir {
-        rand_dir(rng)
+    fn random(&self, _origin: &Pos, _time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
+        rand_dir(&mut ctxt.rng)
     }
 }
 
@@ -113,10 +113,10 @@ impl Object for Translate {
         &self,
         ray: &Ray,
         valid_t: Interval,
-        rng: &mut RandEngine,
+        ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
         let ray = Ray::new(ray.o - self.offset.0, ray.d, ray.time);
-        let mut res = self.object.intersect(&ray, valid_t, rng);
+        let mut res = self.object.intersect(&ray, valid_t, ctxt);
         if let Some(isect) = &mut res {
             isect.point += self.offset.0;
         }
@@ -198,12 +198,12 @@ impl Object for Rotate /*<AXIS>*/ {
         &self,
         ray: &Ray,
         valid_t: Interval,
-        rng: &mut RandEngine,
+        ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
         let origin = Pos::from(self.transform(ray.o.coords));
         let direction = self.transform(ray.d.vec());
         let ray = Ray::new(origin, WorldDir::unchecked(direction), ray.time);
-        let mut res = self.object.intersect(&ray, valid_t, rng);
+        let mut res = self.object.intersect(&ray, valid_t, ctxt);
         if let Some(isect) = &mut res {
             isect.point = Pos::from(self.transform_inv(isect.point.coords));
             let normal = self.transform_inv(isect.normal.vec());
@@ -241,11 +241,11 @@ impl Object for ObjList {
         &self,
         ray: &Ray,
         mut valid_t: Interval,
-        rng: &mut RandEngine,
+        ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
         let mut res = None;
         for obj in &self.objects {
-            if let Some(isect) = obj.intersect(ray, valid_t.clone(), rng) {
+            if let Some(isect) = obj.intersect(ray, valid_t.clone(), ctxt) {
                 debug_assert!(valid_t.last >= isect.t);
                 valid_t.last = isect.t;
                 res = Some(isect);
@@ -254,17 +254,20 @@ impl Object for ObjList {
         res
     }
 
-    fn pdf_value(&self, ray: &Ray, rng: &mut RandEngine) -> Float {
+    fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt) -> Float {
         let weight = 1. / self.objects.len() as Float;
         // TODO: Not correct if objects occlude each other
         self.objects
             .iter()
-            .map(|o| o.pdf_value(ray, rng))
+            .map(|o| o.pdf_value(ray, ctxt))
             .sum::<Float>()
             * weight
     }
 
-    fn random(&self, origin: &Pos, time: Float, rng: &mut RandEngine) -> WorldDir {
-        self.objects.choose(rng).unwrap().random(origin, time, rng)
+    fn random(&self, origin: &Pos, time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
+        self.objects
+            .choose(&mut ctxt.rng)
+            .unwrap()
+            .random(origin, time, ctxt)
     }
 }

@@ -1,6 +1,8 @@
 use crate::common::{Float, Interval, IntervalTrait, Vec2, Vec3};
 use crate::object::Object;
+use crate::rand::RandEngine;
 use crate::ray::Ray;
+use crate::triangle::TriangleMesh;
 use derive_more::Neg;
 use nalgebra::{Matrix3, Point3, Unit};
 use std::cmp::Ordering;
@@ -451,6 +453,12 @@ impl ONB {
     pub fn w(&self) -> Vec3 {
         Vec3::from(self.0.column(2))
     }
+}
+
+#[derive(Debug)]
+pub struct IsectCtxt<'a> {
+    pub rng: RandEngine,
+    pub meshes: &'a [TriangleMesh],
 }
 
 #[cfg(test)]

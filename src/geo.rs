@@ -1,4 +1,4 @@
-use crate::common::{Float, Interval, IntervalTrait, Vec2, Vec3};
+use crate::common::{Float, Interval, IntervalTrait, Vec2, Vec3, gamma};
 use crate::object::Object;
 use crate::rand::RandEngine;
 use crate::ray::Ray;
@@ -379,9 +379,10 @@ impl AABB {
     // see <https://tavianator.com/2011/ray_box.html>
     // TODO: Implement and test speedup for <https://tavianator.com/2022/ray_box_boundary.html>
     pub fn hit(&self, ray: &Ray, ray_t: Interval) -> bool {
-        let (t_min, t_max) = self.hit_impl(ray, ray_t);
+        let (mut t_min, mut t_max) = self.hit_impl(ray, ray_t);
         // see <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#ConservativeRayndashBoundsIntersections>
-        // t_max *= 1. + 2. * gamma(3);
+        t_max *= 1. + 2. * gamma(3);
+        t_min *= 1. - 2. * gamma(3);
         let t_min = t_min.max().max(ray_t.start);
         let t_max = t_max.min().min(ray_t.last);
         t_min <= t_max

@@ -218,7 +218,8 @@ impl BVHNode {
         let interior_ray = bbox.includes(&AABB::new(ray.o, isect.point));
         debug_assert!(
             hit || interior_ray,
-            "{hit} {leaf_bb_hit} {interior_ray}\nbbox: {bbox:?}; intersection: {0};\nobj: {obj:?}\nleaf bbox: {1:?}\ndist to center: {2}\n{ray:?}\n{valid_t:?}",
+            "hit object but not bbox of containing leaf\n
+            {hit} {leaf_bb_hit} {interior_ray}\nbbox: {bbox:?}; intersection: {0};\nobj: {obj:?}\nleaf bbox: {1:?}\ndist to center: {2}\n{ray:?}\n{valid_t:?}",
             isect.point,
             self.bbox,
             (bbox.center() - isect.point).norm(),

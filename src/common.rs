@@ -21,10 +21,10 @@ pub mod float64 {
 }
 
 // #[cfg(not(feature = "float-f64"))]
-// pub use float32::*;
+pub use float32::*;
 
 // #[cfg(feature = "float-f64")]
-pub use float64::*;
+// pub use float64::*;
 
 pub fn gamma(n: usize) -> Float {
     let n = n as Float;

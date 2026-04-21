@@ -92,10 +92,7 @@ impl<'a> Renderer<'a> {
             let light_pdf = HittablePdf::new(&self.scene.lights, isect.point, ray.time);
             let mixture_pdf = MixturePdf::new(&light_pdf, &surface_pdf);
             let (dir, pdf_value) = mixture_pdf.generate(ctxt);
-            // TODO: offset along the normal, adjusted by normal direction. Something like
-            // `if dir.dot(&normal) < 0 { normal *= -1.; } let p = p + normal * SMALL_FACTOR; Can then remove min_t value
-            let scattered = Ray::new(isect.point, dir, ray.time);
-            // let pdf_value = mixture_pdf.value(dir);
+            let scattered = isect.spawn_ray(dir);
             let scattering_pdf = isect.bsdf.pdf(&ray, &isect, &scattered);
             beta *= scattering_pdf / (pdf_value + 1e-9);
             ray = scattered;

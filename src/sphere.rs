@@ -154,6 +154,7 @@ mod tests {
     use crate::bsdf::Lambertian;
     use crate::common::Vec3;
     use crate::geo::{INF_RAY, UNIVERSE, WorldDir};
+    use crate::rand::RandEngine;
     use crate::ray::Ray;
     use crate::spectrum::Spectrum;
     use crate::texture::TextureStore;
@@ -162,7 +163,7 @@ mod tests {
     #[test]
     fn test_sphere_collision() {
         let mut store = TextureStore::default();
-        let mut rng = RandEngine::seed_from_u64(42);
+        let rng = RandEngine::seed_from_u64(42);
         let bsdf = Bsdf::Lambertian(Lambertian::new_with_color(Spectrum::black(), &mut store));
 
         let center = Pos::new(3.0, 4.0, 0.0);

@@ -1,6 +1,6 @@
 use crate::bsdf::Bsdf;
 use crate::common::Float;
-use crate::geo::{Normal, Pos, Uv};
+use crate::geo::{Normal, Pos, Uv, WorldDir};
 use crate::ray::Ray;
 use crate::spectrum::WaveLenCnt;
 
@@ -32,5 +32,15 @@ impl<'a> Intersection<'a> {
             uv,
             debug_cnt: 0.,
         }
+    }
+
+    // TODO: Only use a single max_t parameter instead of an interval
+    pub fn spawn_ray(&self, dir: WorldDir) -> Ray {
+        let mut n = self.normal.vec();
+        if dir.dot(&n) < 0. {
+            n = -n;
+        };
+        let o = self.point + n * 1e-4;
+        Ray::new(o, dir, self.ray.time)
     }
 }

@@ -262,10 +262,10 @@ impl AABB {
         a.x().overlaps(b.x()) && a.y().overlaps(b.y()) && a.z().overlaps(b.z())
     }
 
-    pub fn for_all(objects: &[Arc<dyn Object>]) -> Self {
+    pub fn for_all(objects: &[Arc<dyn Object>], m: &[TriangleMesh]) -> Self {
         objects
             .iter()
-            .fold(Self::invalid(), |b, o| Self::bounding(&b, o.bbox()))
+            .fold(Self::invalid(), |b, o| Self::bounding(&b, &o.bbox(m)))
     }
 
     pub fn everything() -> Self {
@@ -367,7 +367,7 @@ impl AABB {
 
     // see <https://tavianator.com/2011/ray_box.html>
     #[inline(always)]
-    fn hit_impl(&self, ray: &Ray, ray_t: Interval) -> (Vec3, Vec3) {
+    fn hit_impl(&self, ray: &Ray) -> (Vec3, Vec3) {
         let t0 = (self.min() - ray.o).component_mul(&ray.inv_d);
         let t1 = (self.max() - ray.o).component_mul(&ray.inv_d);
 
@@ -379,7 +379,7 @@ impl AABB {
     // see <https://tavianator.com/2011/ray_box.html>
     // TODO: Implement and test speedup for <https://tavianator.com/2022/ray_box_boundary.html>
     pub fn hit(&self, ray: &Ray, ray_t: Interval) -> bool {
-        let (mut t_min, mut t_max) = self.hit_impl(ray, ray_t);
+        let (mut t_min, mut t_max) = self.hit_impl(ray);
         // see <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#ConservativeRayndashBoundsIntersections>
         t_max *= 1. + 2. * gamma(3);
         t_min *= 1. - 2. * gamma(3);
@@ -388,8 +388,8 @@ impl AABB {
         t_min <= t_max
     }
 
-    pub fn bb_edge(&self, ray: &Ray, ray_t: Interval) -> bool {
-        let (t_min, t_max) = self.hit_impl(ray, ray_t);
+    pub fn bb_edge(&self, ray: &Ray, _ray_t: Interval) -> bool {
+        let (t_min, t_max) = self.hit_impl(ray);
         let f = |t1: Float, t2: Float, axis: usize| {
             (t1 - t2).abs() <= 1e-2 && (t_min[axis] - 1e-2..=t_max[axis] + 1e-2).contains(&t1)
         };

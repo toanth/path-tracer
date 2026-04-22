@@ -4,6 +4,7 @@ use crate::geo::{AABB, IsectCtxt};
 use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::ray::Ray;
+use crate::triangle::TriangleMesh;
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -12,24 +13,24 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub fn new(contained: Vec<Arc<dyn Object>>) -> Self {
+    pub fn new(contained: Vec<Arc<dyn Object>>, m: &[TriangleMesh]) -> Self {
         Self {
-            bvh: BVH::new(contained),
+            bvh: BVH::new(contained, m),
         }
     }
 }
 
 impl Object for Instance {
-    fn bbox(&self) -> &AABB {
-        &self.bvh.bbox()
+    fn bbox(&self, m: &[TriangleMesh]) -> AABB {
+        self.bvh.bbox(m)
     }
 
-    fn intersect(
-        &self,
+    fn intersect<'a>(
+        &'a self,
         ray: &Ray,
         valid_t: Interval,
-        ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>> {
+        ctxt: &mut IsectCtxt<'a>,
+    ) -> Option<Intersection<'a>> {
         self.bvh.intersect(ray, valid_t, ctxt)
     }
 }

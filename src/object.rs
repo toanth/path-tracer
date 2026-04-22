@@ -6,21 +6,22 @@ use crate::rand::rand_dir;
 use crate::ray::Ray;
 use crate::spectrum::Spectrum;
 use crate::texture::{SkyboxTexture, SolidColor, Texture, TextureStore};
+use crate::triangle::TriangleMesh;
 use rand::prelude::IndexedRandom;
 use std::fmt::Debug;
 use std::sync::Arc;
 
 pub trait Object: Debug + Send + Sync {
-    fn bbox(&self) -> &AABB;
+    fn bbox(&self, _meshes: &[TriangleMesh]) -> AABB;
 
-    fn intersect(
-        &self,
+    fn intersect<'a>(
+        &'a self,
         ray: &Ray,
         valid_t: Interval,
-        _ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>>;
+        _ctxt: &mut IsectCtxt<'a>,
+    ) -> Option<Intersection<'a>>;
 
-    fn pdf_value(&self, _ray: &Ray, _rtxt: &mut IsectCtxt) -> Float {
+    fn pdf_value(&self, _ray: &Ray, _rtxt: &mut IsectCtxt<'_>) -> Float {
         0.
     }
 
@@ -49,8 +50,8 @@ impl EnvMap {
     }
 }
 impl Object for EnvMap {
-    fn bbox(&self) -> &AABB {
-        &self.bbox
+    fn bbox(&self, _m: &[TriangleMesh]) -> AABB {
+        self.bbox
     }
 
     fn intersect(
@@ -94,8 +95,8 @@ pub struct Translate {
 }
 
 impl Translate {
-    pub fn new(offset: WorldVec, object: Arc<dyn Object>) -> Self {
-        let bbox = *object.bbox() + offset.0;
+    pub fn new(offset: WorldVec, object: Arc<dyn Object>, m: &[TriangleMesh]) -> Self {
+        let bbox = object.bbox(m) + offset.0;
         Self {
             offset,
             bbox,
@@ -105,16 +106,16 @@ impl Translate {
 }
 
 impl Object for Translate {
-    fn bbox(&self) -> &AABB {
-        &self.bbox
+    fn bbox(&self, _m: &[TriangleMesh]) -> AABB {
+        self.bbox
     }
 
-    fn intersect(
-        &self,
+    fn intersect<'a>(
+        &'a self,
         ray: &Ray,
         valid_t: Interval,
-        ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>> {
+        ctxt: &mut IsectCtxt<'a>,
+    ) -> Option<Intersection<'a>> {
         let ray = Ray::new(ray.o - self.offset.0, ray.d, ray.time);
         let mut res = self.object.intersect(&ray, valid_t, ctxt);
         if let Some(isect) = &mut res {
@@ -134,11 +135,11 @@ pub struct Rotate /*<const AXIS: Axis>*/ {
 }
 
 impl Rotate /*<AXIS>*/ {
-    pub fn new(angle: Degree, object: Arc<dyn Object>) -> Self {
+    pub fn new(angle: Degree, object: Arc<dyn Object>, m: &[TriangleMesh]) -> Self {
         let radians = degrees_to_radians(angle.0);
         let sin_theta = radians.sin();
         let cos_theta = radians.cos();
-        let bbox = *object.bbox();
+        let bbox = object.bbox(m);
 
         let mut min = Vec3::new(Float::INFINITY, Float::INFINITY, Float::INFINITY);
         let mut max = Vec3::new(-Float::INFINITY, -Float::INFINITY, -Float::INFINITY);
@@ -190,16 +191,16 @@ impl Rotate /*<AXIS>*/ {
 }
 
 impl Object for Rotate /*<AXIS>*/ {
-    fn bbox(&self) -> &AABB {
-        &self.bbox
+    fn bbox(&self, _m: &[TriangleMesh]) -> AABB {
+        self.bbox
     }
 
-    fn intersect(
-        &self,
+    fn intersect<'a>(
+        &'a self,
         ray: &Ray,
         valid_t: Interval,
-        ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>> {
+        ctxt: &mut IsectCtxt<'a>,
+    ) -> Option<Intersection<'a>> {
         let origin = Pos::from(self.transform(ray.o.coords));
         let direction = self.transform(ray.d.vec());
         let ray = Ray::new(origin, WorldDir::unchecked(direction), ray.time);
@@ -222,27 +223,27 @@ pub struct ObjList {
 }
 
 impl ObjList {
-    pub fn new(objects: Vec<Arc<dyn Object>>) -> Self {
-        let bbox = AABB::for_all(&objects);
+    pub fn new(objects: Vec<Arc<dyn Object>>, m: &[TriangleMesh]) -> Self {
+        let bbox = AABB::for_all(&objects, m);
         Self { objects, bbox }
     }
 
-    pub fn single(object: Arc<dyn Object>) -> Self {
-        Self::new(vec![object])
+    pub fn single(object: Arc<dyn Object>, m: &[TriangleMesh]) -> Self {
+        Self::new(vec![object], m)
     }
 }
 
 impl Object for ObjList {
-    fn bbox(&self) -> &AABB {
-        &self.bbox
+    fn bbox(&self, _m: &[TriangleMesh]) -> AABB {
+        self.bbox
     }
 
-    fn intersect(
-        &self,
+    fn intersect<'a>(
+        &'a self,
         ray: &Ray,
         mut valid_t: Interval,
-        ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>> {
+        ctxt: &mut IsectCtxt<'a>,
+    ) -> Option<Intersection<'a>> {
         let mut res = None;
         for obj in &self.objects {
             if let Some(isect) = obj.intersect(ray, valid_t.clone(), ctxt) {
@@ -254,7 +255,7 @@ impl Object for ObjList {
         res
     }
 
-    fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt) -> Float {
+    fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt<'_>) -> Float {
         let weight = 1. / self.objects.len() as Float;
         // TODO: Not correct if objects occlude each other
         self.objects

@@ -7,6 +7,7 @@ use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::rand::random_to_sphere;
 use crate::ray::{Ray, UnnormalizedRay};
+use crate::triangle::TriangleMesh;
 use nalgebra::Unit;
 use std::mem::swap;
 
@@ -59,22 +60,11 @@ impl Sphere {
         let phi = (-normal.0.z).atan2(normal.0.x) + PI;
         Uv::new(phi / (2. * PI), theta / PI)
     }
-}
-
-impl Object for Sphere {
-    fn bbox(&self) -> &AABB {
-        &self.bbox
-    }
 
     // see <https://github.com/mmp/pbrt-v4/blob/master/src/pbrt/shapes.h>,
     // <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#AccurateQuadraticDiscriminants>
     // and <https://pbr-book.org/4ed/Shapes/Spheres#eq:sphere-isect-coeffs>
-    fn intersect(
-        &self,
-        ray: &Ray,
-        valid_t: Interval,
-        _ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>> {
+    fn isect_impl(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
         ray.d.0.dbg_assert_normalized();
         let center = self.mid.at(ray.time);
         let dist = ray.o - center;
@@ -108,11 +98,7 @@ impl Object for Sphere {
         let point = ray.at(t);
         // correct rounding errors
         let point = center + (point - center) * self.radius / (point - center).norm();
-        debug_assert!(
-            self.bbox().contains(point),
-            "{t} {point} {0:?}",
-            self.bbox()
-        );
+        debug_assert!(self.bbox.contains(point), "{t} {point} {0:?}", self.bbox);
         let normal = (point - center).normalize();
         // let normal = (point - center) / self.radius;
         let isect = Intersection::new(
@@ -125,9 +111,27 @@ impl Object for Sphere {
         );
         Some(isect)
     }
+}
 
-    fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt) -> Float {
-        let Some(isect) = self.intersect(ray, INF_RAY, ctxt) else {
+impl Object for Sphere {
+    fn bbox(&self, _m: &[TriangleMesh]) -> AABB {
+        self.bbox
+    }
+
+    // see <https://github.com/mmp/pbrt-v4/blob/master/src/pbrt/shapes.h>,
+    // <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#AccurateQuadraticDiscriminants>
+    // and <https://pbr-book.org/4ed/Shapes/Spheres#eq:sphere-isect-coeffs>
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        _ctxt: &mut IsectCtxt,
+    ) -> Option<Intersection<'_>> {
+        self.isect_impl(ray, valid_t)
+    }
+
+    fn pdf_value(&self, ray: &Ray, _ctxt: &mut IsectCtxt<'_>) -> Float {
+        let Some(isect) = self.isect_impl(ray, INF_RAY) else {
             return 0.;
         };
         let dist_sq = isect.t * isect.t;

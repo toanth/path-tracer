@@ -5,6 +5,7 @@ use crate::instance::Instance;
 use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::ray::Ray;
+use crate::triangle::TriangleMesh;
 use rand::RngExt;
 use std::sync::Arc;
 
@@ -51,19 +52,8 @@ impl Quad {
         }
         Some(Uv::new(a, b))
     }
-}
 
-impl Object for Quad {
-    fn bbox(&self) -> &AABB {
-        &self.bbox
-    }
-
-    fn intersect(
-        &self,
-        ray: &Ray,
-        valid_t: Interval,
-        _ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>> {
+    fn isect_impl(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
         let denom = self.normal.dot(&ray.d);
         if denom.abs() < 1e-8 {
             return None;
@@ -86,9 +76,24 @@ impl Object for Quad {
             &self.bsdf,
         ))
     }
+}
 
-    fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt) -> Float {
-        let Some(isect) = self.intersect(&ray, INF_RAY, ctxt) else {
+impl Object for Quad {
+    fn bbox(&self, _m: &[TriangleMesh]) -> AABB {
+        self.bbox
+    }
+
+    fn intersect(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        _ctxt: &mut IsectCtxt,
+    ) -> Option<Intersection<'_>> {
+        self.isect_impl(ray, valid_t)
+    }
+
+    fn pdf_value(&self, ray: &Ray, _ctxt: &mut IsectCtxt<'_>) -> Float {
+        let Some(isect) = self.isect_impl(&ray, INF_RAY) else {
             return 0.0;
         };
         let dist_sq = isect.t * isect.t;
@@ -148,5 +153,5 @@ pub fn make_box(a: Pos, b: Pos, bsdf: Bsdf) -> Instance {
         WorldVec(dz),
         bsdf.clone(),
     ))); // bottom
-    Instance::new(sides)
+    Instance::new(sides, &[])
 }

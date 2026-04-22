@@ -1,5 +1,7 @@
+use crate::bsdf::{Bsdf, Metal};
 use crate::common::{Float, Res};
 use crate::geo::{Normal, Pos};
+use crate::spectrum::Spectrum;
 use crate::triangle::TriangleMesh;
 use itertools::Itertools;
 use std::mem;
@@ -22,7 +24,8 @@ pub fn load_obj(path: &Path) -> Res<Vec<TriangleMesh>> {
             .chunks_exact(3)
             .map(|n| Normal::normalize(n[0] as Float, n[1] as Float, n[2] as Float))
             .collect_vec();
-        let mesh = TriangleMesh::new(indices, vertices, normals);
+        let bsdf = Bsdf::Metal(Metal::new(Spectrum::white(), 0.5)); // TODO
+        let mesh = TriangleMesh::new(indices, vertices, normals, vec![], bsdf);
         res.push(mesh);
     }
     Ok(res)

@@ -9,8 +9,8 @@ use std::mem;
 
 pub trait Pdf: Debug + Send + Sync {
     // takes an IsectCtxt because it might have to perform an intersection test
-    fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt) -> Float;
-    fn generate(&self, ctxt: &mut IsectCtxt) -> (WorldDir, Float);
+    fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt<'_>) -> Float;
+    fn generate(&self, ctxt: &mut IsectCtxt<'_>) -> (WorldDir, Float);
 }
 
 // More performant than heap allocation
@@ -21,14 +21,14 @@ pub enum SurfacePdf {
 }
 
 impl Pdf for SurfacePdf {
-    fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt) -> Float {
+    fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt<'_>) -> Float {
         match self {
             SurfacePdf::Sphere(pdf) => pdf.value(dir, ctxt),
             SurfacePdf::Cosine(pdf) => pdf.value(dir, ctxt),
         }
     }
 
-    fn generate(&self, ctxt: &mut IsectCtxt) -> (WorldDir, Float) {
+    fn generate(&self, ctxt: &mut IsectCtxt<'_>) -> (WorldDir, Float) {
         match self {
             SurfacePdf::Sphere(pdf) => pdf.generate(ctxt),
             SurfacePdf::Cosine(pdf) => pdf.generate(ctxt),
@@ -63,12 +63,12 @@ impl CosinePdf {
 }
 
 impl Pdf for CosinePdf {
-    fn value(&self, dir: WorldDir, _rng: &mut IsectCtxt) -> Float {
+    fn value(&self, dir: WorldDir, _ctx: &mut IsectCtxt<'_>) -> Float {
         let cos_theta = dir.0.dot(&self.uvw.w());
         (cos_theta * FRAC_1_PI).max(1e-8)
     }
 
-    fn generate(&self, ctxt: &mut IsectCtxt) -> (WorldDir, Float) {
+    fn generate(&self, ctxt: &mut IsectCtxt<'_>) -> (WorldDir, Float) {
         let dir = WorldDir::unchecked(
             self.uvw
                 .transform(random_cosine_direction(&mut ctxt.rng).vec()),
@@ -92,12 +92,12 @@ impl<'a> HittablePdf<'a> {
 }
 
 impl Pdf for HittablePdf<'_> {
-    fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt) -> Float {
+    fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt<'_>) -> Float {
         let ray = Ray::new(self.origin, dir, self.time);
         self.obj.pdf_value(&ray, ctxt)
     }
 
-    fn generate(&self, ctxt: &mut IsectCtxt) -> (WorldDir, Float) {
+    fn generate(&self, ctxt: &mut IsectCtxt<'_>) -> (WorldDir, Float) {
         let dir = self.obj.random(&self.origin, self.time, ctxt);
         (dir, self.value(dir, ctxt))
     }
@@ -118,14 +118,14 @@ impl<'a> MixturePdf<'a> {
 
 impl Pdf for MixturePdf<'_> {
     // MIS using the balance heuristic, which is optimal in the one-sample model
-    fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt) -> Float {
+    fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt<'_>) -> Float {
         let a = self.a.value(dir, ctxt);
         let b = self.b.value(dir, ctxt);
         let weight = power_heuristic(a, b);
         (self.a.value(dir, ctxt) * 0.5 + self.b.value(dir, ctxt) * 0.5) / weight
     }
 
-    fn generate(&self, ctxt: &mut IsectCtxt) -> (WorldDir, Float) {
+    fn generate(&self, ctxt: &mut IsectCtxt<'_>) -> (WorldDir, Float) {
         let mut a = &self.a;
         let mut b = &self.b;
         if ctxt.rng.random_bool(0.5) {

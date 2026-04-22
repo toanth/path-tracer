@@ -1,6 +1,6 @@
 use crate::bvh::BVH;
 use crate::common::Float;
-use crate::geo::{AABB, IsectCtxt};
+use crate::geo::IsectCtxt;
 use crate::intersection::Intersection;
 use crate::object::{EnvMap, ObjList, Object};
 use crate::ray::Ray;
@@ -28,8 +28,7 @@ impl Default for Scene {
 impl Scene {
     pub fn new(env_map: EnvMap) -> Self {
         let env_map = Arc::new(env_map);
-        let bbox = AABB::invalid();
-        let light = ObjList::single(env_map.clone());
+        let light = ObjList::single(env_map.clone(), &[]);
         Self {
             bvh: BVH::empty(),
             env_map,
@@ -43,7 +42,7 @@ impl Scene {
         let mut store = TextureStore::default();
         let env_map = EnvMap::uniform(Spectrum::black(), &mut store);
         let env_map = Arc::new(env_map);
-        let light = ObjList::single(env_map.clone());
+        let light = ObjList::single(env_map.clone(), &[]);
         let scene = Self {
             meshes: vec![],
             bvh: BVH::empty(),
@@ -69,10 +68,14 @@ impl Scene {
     // TODO: Remove
     pub fn finish(&mut self) {
         let vec = mem::take(&mut self.bvh.objects);
-        self.bvh = BVH::new(vec);
+        self.bvh = BVH::new(vec, &self.meshes);
     }
 
-    pub fn intersect(&self, ray: &Ray, ctxt: &mut IsectCtxt) -> Option<Intersection<'_>> {
+    pub fn intersect<'a>(
+        &'a self,
+        ray: &Ray,
+        ctxt: &mut IsectCtxt<'a>,
+    ) -> Option<Intersection<'a>> {
         let valid_t = (1e-5..=Float::INFINITY).into();
         self.bvh.intersect(ray, valid_t, ctxt)
     }

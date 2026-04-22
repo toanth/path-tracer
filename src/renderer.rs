@@ -30,7 +30,10 @@ impl<'a> Renderer<'a> {
     }
 
     // TODO: Path regularization?
-    pub fn trace(&self, mut ray: Ray, ctxt: &mut IsectCtxt) -> Spectrum {
+    pub fn trace<'b>(&'a self, mut ray: Ray, ctxt: &'b mut IsectCtxt<'a>) -> Spectrum
+    where
+        'a: 'b,
+    {
         let mut depth = 0;
         let mut beta = Spectrum::white();
         let mut res = Spectrum::black();

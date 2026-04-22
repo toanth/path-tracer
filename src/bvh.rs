@@ -4,6 +4,7 @@ use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::ray::Ray;
 use crate::spectrum::WaveLenCnt;
+use crate::triangle::TriangleMesh;
 use arrayvec::ArrayVec;
 use std::sync::Arc;
 
@@ -40,17 +41,17 @@ const LEAF_SIZE: usize = 4;
 
 /// Partitions according to the surface area heuristic (SAH)
 // TODO: Doesn't seem to work too well
-fn partition(objects: &mut [Arc<dyn Object>]) -> (usize, Axis) {
+fn partition(objects: &mut [Arc<dyn Object>], m: &[TriangleMesh]) -> (usize, Axis) {
     let bbox = objects
         .iter()
-        .fold(AABB::invalid(), |bbox, o| bbox.grow_to(o.bbox().center()));
+        .fold(AABB::invalid(), |bbox, o| bbox.grow_to(o.bbox(m).center()));
     debug_assert!(objects.len() > LEAF_SIZE);
     let axis = bbox.longest_axis();
     objects.sort_by(|a, b| {
-        a.bbox()
+        a.bbox(m)
             .axis(axis)
             .mid()
-            .total_cmp(&b.bbox().axis(axis).mid())
+            .total_cmp(&b.bbox(m).axis(axis).mid())
     });
     #[derive(Copy, Clone)]
     struct BucketInfo {
@@ -66,10 +67,10 @@ fn partition(objects: &mut [Arc<dyn Object>]) -> (usize, Axis) {
     }; NUM_BUCKETS];
 
     for (i, o) in objects.iter().enumerate() {
-        let b = (bbox.axis(axis).rel_t(o.bbox().axis(axis).mid()) * NUM_BUCKETS as Float) as usize;
+        let b = (bbox.axis(axis).rel_t(o.bbox(m).axis(axis).mid()) * NUM_BUCKETS as Float) as usize;
         let b = b.min(NUM_BUCKETS - 1);
         buckets[b].count += 1;
-        buckets[b].bbox = AABB::bounding(&buckets[b].bbox, o.bbox());
+        buckets[b].bbox = AABB::bounding(&buckets[b].bbox, &o.bbox(m));
         buckets[b].end_idx = buckets[b].end_idx.max(i);
     }
     // TODO: Prefix and suffix array for O(n) instead of O(n^2) runtime (where n is NUM_BUCKETS) and increase NUM_BUCKETS to smth like 64
@@ -113,10 +114,15 @@ fn partition(objects: &mut [Arc<dyn Object>]) -> (usize, Axis) {
 }
 
 impl BVHNode {
-    fn build(objects: &mut [Arc<dyn Object>], nodes: &mut Vec<Self>, offset: u32) {
+    fn build(
+        objects: &mut [Arc<dyn Object>],
+        nodes: &mut Vec<Self>,
+        offset: u32,
+        m: &[TriangleMesh],
+    ) {
         debug_assert!(!objects.is_empty());
         if objects.len() <= LEAF_SIZE {
-            let bbox = AABB::for_all(objects);
+            let bbox = AABB::for_all(objects, m);
             debug_assert!(bbox.volume() > 0., "{objects:?}");
             let leaf = BVHNodeLeaf {
                 start: offset,
@@ -127,7 +133,7 @@ impl BVHNode {
                 nested: BVHNodeImpl::Leaf(leaf),
             });
         } else {
-            let (mid, axis) = partition(objects);
+            let (mid, axis) = partition(objects, m);
             let i = nodes.len();
             let this = Self {
                 bbox: AABB::invalid(),
@@ -137,15 +143,15 @@ impl BVHNode {
                 }),
             };
             nodes.push(this);
-            Self::build(&mut objects[..mid], nodes, offset);
+            Self::build(&mut objects[..mid], nodes, offset, m);
             let right = nodes.len();
             let BVHNodeImpl::Inner(inner) = &mut nodes[i].nested else {
                 unreachable!()
             };
             inner.right = right as u32;
-            Self::build(&mut objects[mid..], nodes, offset + mid as u32);
+            Self::build(&mut objects[mid..], nodes, offset + mid as u32, m);
             nodes[i].bbox = AABB::bounding(&nodes[i + 1].bbox, &nodes[right].bbox);
-            debug_assert!(objects.iter().all(|o| nodes[i].bbox.includes(o.bbox())));
+            debug_assert!(objects.iter().all(|o| nodes[i].bbox.includes(&o.bbox(m))));
         }
     }
 
@@ -155,7 +161,7 @@ impl BVHNode {
         mut valid_t: Interval,
         objects: &'a [Arc<dyn Object>],
         nodes: &'a [BVHNode],
-        ctxt: &mut IsectCtxt,
+        ctxt: &mut IsectCtxt<'a>,
     ) -> Option<Intersection<'a>> {
         let mut vec = ArrayVec::<u32, 128>::new();
         let mut res = None;
@@ -184,7 +190,7 @@ impl BVHNode {
                 BVHNodeImpl::Leaf(leaf) => {
                     for obj in &objects[leaf.start as usize..leaf.end as usize] {
                         if let Some(isect) = obj.intersect(ray, valid_t.clone(), ctxt) {
-                            this.dbg_assert_leaf_hit(obj, ray, valid_t, &isect);
+                            this.dbg_assert_leaf_hit(obj, ray, valid_t, &isect, ctxt.meshes);
                             valid_t.last = isect.t;
                             res = Some(isect);
                         }
@@ -208,11 +214,12 @@ impl BVHNode {
         ray: &Ray,
         valid_t: Interval,
         isect: &Intersection,
+        m: &[TriangleMesh],
     ) {
         if !cfg!(debug_assertions) {
             return;
         }
-        let bbox = obj.bbox();
+        let bbox = obj.bbox(m);
         let hit = bbox.hit(ray, valid_t);
         let leaf_bb_hit = self.bbox.hit(ray, valid_t);
         let interior_ray = bbox.includes(&AABB::new(ray.o, isect.point));
@@ -238,15 +245,15 @@ pub struct BVH {
 }
 
 impl BVH {
-    pub fn new(mut objects: Vec<Arc<dyn Object>>) -> Self {
+    pub fn new(mut objects: Vec<Arc<dyn Object>>, m: &[TriangleMesh]) -> Self {
         assert!(objects.len() < u32::MAX as usize);
         // let root = BuildBVHNode::new(&mut objects, 0);
         // let bbox = root.bbox;
         let mut nodes = vec![];
-        BVHNode::build(&mut objects, &mut nodes, 0);
+        BVHNode::build(&mut objects, &mut nodes, 0, m);
         let bbox = nodes.get(0).map(|n| n.bbox).unwrap_or(AABB::invalid());
         for o in &objects {
-            debug_assert!(bbox.includes(o.bbox()));
+            debug_assert!(bbox.includes(&o.bbox(m)));
         }
         // root.flatten(&mut nodes);
         Self {
@@ -268,12 +275,12 @@ impl BVH {
     }
 
     #[allow(unused)]
-    pub fn dbg_intersect_slow(
-        &self,
+    pub fn dbg_intersect_slow<'a>(
+        &'a self,
         ray: &Ray,
         valid_t: Interval,
-        ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>> {
+        ctxt: &mut IsectCtxt<'a>,
+    ) -> Option<Intersection<'a>> {
         let mut isect: Option<Intersection> = None;
         for o in &self.objects {
             if let Some(res) = o.intersect(ray, valid_t, ctxt) {
@@ -293,16 +300,16 @@ impl BVH {
 }
 
 impl Object for BVH {
-    fn bbox(&self) -> &AABB {
-        &self.bbox
+    fn bbox(&self, _meshes: &[TriangleMesh]) -> AABB {
+        self.bbox
     }
 
-    fn intersect(
-        &self,
+    fn intersect<'a>(
+        &'a self,
         ray: &Ray,
         valid_t: Interval,
-        ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>> {
+        ctxt: &mut IsectCtxt<'a>,
+    ) -> Option<Intersection<'a>> {
         let negative = ray.inv_d.map(|d| d < 0.);
         // return self.dbg_intersect_slow(ray, valid_t);
         BVHNode::intersect(

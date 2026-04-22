@@ -44,6 +44,7 @@ use crate::rand::RandEngine;
 use crate::scene::Scene;
 use crate::sphere::Sphere;
 use crate::texture::{CheckerTexture, ImageTexture, NoiseTexture};
+use crate::triangle::{Triangle, TriangleMesh};
 use ::rand::{RngExt, SeedableRng};
 use derive_more::Display;
 use itertools::Itertools;
@@ -97,6 +98,7 @@ enum Scenes {
     EnvMap,
     CornellMetal,
     CornellSphere,
+    Triangle,
     Default,
 }
 
@@ -399,7 +401,7 @@ fn cornell_box() -> RenderJob {
         light,
     ));
     scene.add_arc(light.clone());
-    scene.lights = ObjList::single(light);
+    scene.lights = ObjList::single(light, &[]);
     scene.add(Quad::new(
         Pos::new(0., 0., 0.),
         WorldVec(Vec3::new(555., 0., 0.)),
@@ -423,16 +425,16 @@ fn cornell_box() -> RenderJob {
         Pos::new(165., 330., 165.),
         white.clone(),
     ));
-    let box1 = Arc::new(Rotate::new(Degree(15.), box1));
-    let box1 = Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1);
+    let box1 = Arc::new(Rotate::new(Degree(15.), box1, &[]));
+    let box1 = Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1, &[]);
     scene.add(box1);
     let box2 = Arc::new(make_box(
         Pos::new(0., 0., 0.),
         Pos::new(165., 165., 165.),
         white.clone(),
     ));
-    let box2 = Arc::new(Rotate::new(Degree(-18.), box2));
-    let box2 = Translate::new(WorldVec(Vec3::new(130., 0., 65.)), box2);
+    let box2 = Arc::new(Rotate::new(Degree(-18.), box2, &[]));
+    let box2 = Translate::new(WorldVec(Vec3::new(130., 0., 65.)), box2, &[]);
     scene.add(box2);
     scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
     scene.finish();
@@ -485,7 +487,7 @@ fn cornell_smoke() -> RenderJob {
         light,
     );
     scene.add(light.clone());
-    scene.lights = ObjList::single(Arc::new(light));
+    scene.lights = ObjList::single(Arc::new(light), &[]);
     scene.add(Quad::new(
         Pos::new(0., 0., 0.),
         WorldVec(Vec3::new(555., 0., 0.)),
@@ -509,8 +511,12 @@ fn cornell_smoke() -> RenderJob {
         Pos::new(165., 330., 165.),
         white.clone(),
     ));
-    let box1 = Arc::new(Rotate::new(Degree(15.), box1));
-    let box1 = Arc::new(Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1));
+    let box1 = Arc::new(Rotate::new(Degree(15.), box1, &[]));
+    let box1 = Arc::new(Translate::new(
+        WorldVec(Vec3::new(265., 0., 295.)),
+        box1,
+        &[],
+    ));
     let box1 =
         ConvexConstantMedium::new_with_color(box1, 0.01, Spectrum::black(), scene.texture_store());
     scene.add(box1);
@@ -519,8 +525,12 @@ fn cornell_smoke() -> RenderJob {
         Pos::new(165., 165., 165.),
         white.clone(),
     ));
-    let box2 = Arc::new(Rotate::new(Degree(-18.), box2));
-    let box2 = Arc::new(Translate::new(WorldVec(Vec3::new(130., 0., 65.)), box2));
+    let box2 = Arc::new(Rotate::new(Degree(-18.), box2, &[]));
+    let box2 = Arc::new(Translate::new(
+        WorldVec(Vec3::new(130., 0., 65.)),
+        box2,
+        &[],
+    ));
     let box2 =
         ConvexConstantMedium::new_with_color(box2, 0.01, Spectrum::white(), scene.texture_store());
     scene.add(box2);
@@ -566,7 +576,7 @@ fn final_scene(
         }
     }
 
-    scene.add(Instance::new(boxes1));
+    scene.add(Instance::new(boxes1, &[]));
 
     let light = Bsdf::DiffuseLight(DiffuseLight::new_with_color(
         Spectrum::from_rgb(7., 7., 7.),
@@ -579,7 +589,7 @@ fn final_scene(
         light.clone(),
     ));
     scene.add_arc(light_source.clone());
-    scene.lights = ObjList::single(light_source);
+    scene.lights = ObjList::single(light_source, &[]);
 
     let center1 = Pos::new(400., 400., 200.);
     let center2 = center1 + Vec3::new(30., 0., 0.);
@@ -653,9 +663,9 @@ fn final_scene(
         );
         boxes2.push(Arc::new(Sphere::new(pos, 10., white.clone())));
     }
-    let boxes2 = Arc::new(Instance::new(boxes2));
-    let boxes2 = Arc::new(Rotate::new(Degree(15.), boxes2));
-    let boxes2 = Translate::new(WorldVec(Vec3::new(-100., 270., 395.)), boxes2);
+    let boxes2 = Arc::new(Instance::new(boxes2, &[]));
+    let boxes2 = Arc::new(Rotate::new(Degree(15.), boxes2, &[]));
+    let boxes2 = Translate::new(WorldVec(Vec3::new(-100., 270., 395.)), boxes2, &[]);
     scene.add(boxes2);
     scene.finish();
 
@@ -723,7 +733,7 @@ fn cornell_metal() -> RenderJob {
         light,
     );
     scene.add(light.clone());
-    scene.lights = ObjList::single(Arc::new(light));
+    scene.lights = ObjList::single(Arc::new(light), &[]);
 
     let aluminium = Bsdf::Metal(Metal::new(Spectrum::from_rgb(0.8, 0.85, 0.88), 0.));
 
@@ -750,16 +760,16 @@ fn cornell_metal() -> RenderJob {
         Pos::new(165., 330., 165.),
         aluminium.clone(),
     ));
-    let box1 = Arc::new(Rotate::new(Degree(15.), box1));
-    let box1 = Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1);
+    let box1 = Arc::new(Rotate::new(Degree(15.), box1, &[]));
+    let box1 = Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1, &[]);
     scene.add(box1);
     let box2 = Arc::new(make_box(
         Pos::new(0., 0., 0.),
         Pos::new(165., 165., 165.),
         white.clone(),
     ));
-    let box2 = Arc::new(Rotate::new(Degree(-18.), box2));
-    let box2 = Translate::new(WorldVec(Vec3::new(130., 0., 65.)), box2);
+    let box2 = Arc::new(Rotate::new(Degree(-18.), box2, &[]));
+    let box2 = Translate::new(WorldVec(Vec3::new(130., 0., 65.)), box2, &[]);
     scene.add(box2);
     scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
     scene.finish();
@@ -818,7 +828,7 @@ fn cornell_sphere() -> RenderJob {
         WorldVec(Vec3::new(0., 0., -105.)),
         empty_material,
     ));
-    scene.lights = ObjList::new(vec![Arc::new(light), caustic]);
+    scene.lights = ObjList::new(vec![Arc::new(light), caustic], &[]);
 
     scene.add(Quad::new(
         Pos::new(0., 0., 0.),
@@ -843,8 +853,8 @@ fn cornell_sphere() -> RenderJob {
         Pos::new(165., 330., 165.),
         white.clone(),
     ));
-    let box1 = Arc::new(Rotate::new(Degree(15.), box1));
-    let box1 = Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1);
+    let box1 = Arc::new(Rotate::new(Degree(15.), box1, &[]));
+    let box1 = Translate::new(WorldVec(Vec3::new(265., 0., 295.)), box1, &[]);
     scene.add(box1);
 
     let glass = Bsdf::Dielectric(Dielectric::new(1.5));
@@ -860,6 +870,31 @@ fn cornell_sphere() -> RenderJob {
     opts.look_at = Pos::new(278., 278., 0.);
     let camera = Camera::new(opts);
     RenderJob::new(scene, camera, RenderOpts::new(1000))
+}
+
+fn triangle() -> RenderJob {
+    let mut scene = Scene::default();
+
+    let vertices = vec![
+        Pos::new(1., -1., 1.),
+        Pos::new(1., 1., 1.),
+        Pos::new(1., 0., -1.),
+    ];
+    let normals = vec![];
+    let uvs = vec![];
+    let bsdf = Bsdf::Metal(Metal::new(Spectrum::from_rgb(1., 0., 0.), 0.5));
+    let mesh = TriangleMesh::new(vec![0, 1, 2], vertices, normals, uvs, bsdf);
+    let meshes = vec![mesh];
+    let triangle = Triangle {
+        mesh_idx: 0,
+        triangle_idx: 0,
+    };
+    scene.add(triangle);
+    scene.meshes = meshes;
+    scene.finish();
+    let opts = RenderOpts::new(100);
+    let camera = Camera::new(CameraOpts::default());
+    RenderJob::new(scene, camera, opts)
 }
 
 fn select_scene(scene: Scenes) -> Res<RenderJob> {
@@ -889,6 +924,7 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
         Scenes::EnvMap => env_map()?,
         Scenes::CornellMetal => cornell_metal(),
         Scenes::CornellSphere => cornell_sphere(),
+        Scenes::Triangle => triangle(),
         Scenes::Default => final_scene(
             400,
             RenderOpts {

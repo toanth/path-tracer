@@ -6,6 +6,7 @@ use crate::object::Object;
 use crate::ray::Ray;
 use crate::spectrum::Spectrum;
 use crate::texture::{Texture, TextureStore};
+use crate::triangle::TriangleMesh;
 use rand::RngExt;
 use std::sync::Arc;
 
@@ -47,16 +48,16 @@ impl ConvexConstantMedium {
 }
 
 impl Object for ConvexConstantMedium {
-    fn bbox(&self) -> &AABB {
-        &self.boundary.bbox()
+    fn bbox(&self, m: &[TriangleMesh]) -> AABB {
+        self.boundary.bbox(m)
     }
 
-    fn intersect(
-        &self,
+    fn intersect<'a>(
+        &'a self,
         ray: &Ray,
         valid_t: Interval,
-        ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>> {
+        ctxt: &mut IsectCtxt<'a>,
+    ) -> Option<Intersection<'a>> {
         let mut isect1 = self.boundary.intersect(ray, UNIVERSE, ctxt)?;
         let mut isect2 = self.boundary.intersect(
             ray,
@@ -135,16 +136,16 @@ impl ConvexMedium {
 }
 
 impl Object for ConvexMedium {
-    fn bbox(&self) -> &AABB {
-        &self.boundary.bbox()
+    fn bbox(&self, m: &[TriangleMesh]) -> AABB {
+        self.boundary.bbox(m)
     }
 
-    fn intersect(
-        &self,
+    fn intersect<'a>(
+        &'a self,
         ray: &Ray,
         valid_t: Interval,
-        ctxt: &mut IsectCtxt,
-    ) -> Option<Intersection<'_>> {
+        ctxt: &mut IsectCtxt<'a>,
+    ) -> Option<Intersection<'a>> {
         let mut isect1 = self.boundary.intersect(ray, UNIVERSE, ctxt)?;
         let mut isect2 = self.boundary.intersect(
             ray,

@@ -181,7 +181,7 @@ mod tests {
         let isect = sphere.intersect(&ray, UNIVERSE, &mut ctxt).unwrap();
         assert!(isect.front_face);
         assert_eq!(isect.point.coords.norm(), 2.0);
-        assert!((isect.normal.vec() + ray.d.vec()).norm_squared() <= 1e-6);
+        assert!((isect.geo_normal.vec() + ray.d.vec()).norm_squared() <= 1e-6);
 
         let center = Pos::new(1.0, 2.0, 3.0);
         let sphere = Sphere::new(center, 2.0, bsdf.clone());
@@ -193,7 +193,7 @@ mod tests {
         let isect = sphere.intersect(&ray, UNIVERSE, &mut ctxt).unwrap();
         assert!(isect.front_face);
         assert!(((center - Pos::origin()).norm() - 2. - isect.t).abs() <= 1e-4);
-        assert!((isect.normal.vec() + ray.d.vec()).norm() <= 1e-5);
+        assert!((isect.geo_normal.vec() + ray.d.vec()).norm() <= 1e-5);
 
         let ray = Ray::new(
             Pos::new(1., 2., 1.),
@@ -202,11 +202,11 @@ mod tests {
         );
         let isect = sphere.intersect(&ray, UNIVERSE, &mut ctxt).unwrap();
         assert!(isect.front_face);
-        assert_eq!(isect.normal.dot(&ray.d), 0.);
+        assert_eq!(isect.geo_normal.dot(&ray.d), 0.);
 
         let ray = Ray::new(center, WorldDir::from_vec(Vec3::new(0., 2., 0.)), 0.);
         let isect = sphere.intersect(&ray, INF_RAY, &mut ctxt).unwrap();
         assert!(!isect.front_face);
-        assert_eq!(ray.d.vec(), -isect.normal.vec());
+        assert_eq!(ray.d.vec(), -isect.geo_normal.vec());
     }
 }

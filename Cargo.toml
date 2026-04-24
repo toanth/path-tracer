@@ -2,7 +2,7 @@
 name = "ray_tracer"
 version = "0.1.0"
 edition = "2024"
-
+    
 [profile.release]
 lto = true
 panic = "abort"
@@ -17,7 +17,7 @@ debug-assertions = true
 [dependencies]
 arrayvec = "0.7"
 nalgebra = "0.34"
-tobj = "4.0.3"
+tobj = { version = "4.0.3", features = ["default", "merging"] }
 image = { version = "0.25", features = ["default-formats"] }
 egui = "0.34"
 eframe = "0.34"

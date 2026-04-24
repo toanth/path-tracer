@@ -1,3 +1,5 @@
+use crate::spectrum::Spectrum;
+use nalgebra::Unit;
 use std::range::RangeInclusive;
 
 #[allow(unused)]
@@ -21,10 +23,10 @@ pub mod float64 {
 }
 
 // #[cfg(not(feature = "float-f64"))]
-pub use float32::*;
+// pub use float32::*;
 
 // #[cfg(feature = "float-f64")]
-// pub use float64::*;
+pub use float64::*;
 
 pub fn gamma(n: usize) -> Float {
     let n = n as Float;
@@ -140,4 +142,8 @@ pub fn lerp(a: Float, b: Float, t: Float) -> Float {
 
 pub fn lerpi(a: usize, b: usize, t: Float) -> Float {
     lerp(a as Float, b as Float, t)
+}
+
+pub fn dir_to_rgb(dir: Unit<Vec3>) -> Spectrum {
+    Spectrum::from_rgb_float(dir.x + 1., dir.y + 1., dir.z + 1.) * 0.5
 }

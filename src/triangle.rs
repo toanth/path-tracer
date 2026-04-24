@@ -7,8 +7,11 @@ use crate::ray::Ray;
 
 #[derive(Debug)]
 pub struct TriangleMesh {
+    pub v_indices: Vec<u32>,
     pub vertices: Vec<Pos>,
+    pub n_indices: Vec<u32>,
     pub normals: Vec<Normal>,
+    pub uv_indices: Vec<u32>,
     pub uvs: Vec<Uv>,
     pub reverse_orientation: bool,
     pub bsdf: Bsdf,
@@ -16,17 +19,31 @@ pub struct TriangleMesh {
 
 impl TriangleMesh {
     pub fn new(
-        indices: Vec<u32>,
-        v: Vec<Pos>,
+        v_indices: Vec<u32>,
+        vertices: Vec<Pos>,
+        n_indices: Vec<u32>,
         normals: Vec<Normal>,
+        uv_indices: Vec<u32>,
         uvs: Vec<Uv>,
         bsdf: Bsdf,
     ) -> Self {
-        assert!(indices.len().is_multiple_of(3));
-        debug_assert_eq!(*indices.iter().max().unwrap() as usize + 1, v.len());
+        assert!(v_indices.len().is_multiple_of(3));
+        assert!(n_indices.len().is_multiple_of(3));
+        debug_assert_eq!(
+            *v_indices.iter().max().unwrap() as usize + 1,
+            vertices.len()
+        );
+        if n_indices.is_empty() {
+            assert!(normals.is_empty());
+        } else {
+            debug_assert_eq!(*n_indices.iter().max().unwrap() as usize + 1, normals.len());
+        }
         Self {
-            vertices: v,
+            v_indices,
+            vertices,
+            n_indices,
             normals,
+            uv_indices,
             uvs,
             reverse_orientation: false,
             bsdf,
@@ -41,37 +58,68 @@ pub struct Triangle {
 }
 
 impl Triangle {
-    pub fn vertices<'a>(&self, meshes: &'a [TriangleMesh]) -> &'a [Pos] {
-        let mesh = &meshes[self.mesh_idx as usize];
-        &mesh.vertices[3 * self.triangle_idx as usize..3 * (self.triangle_idx as usize + 1)]
+    pub fn mesh<'a>(&self, ctxt: &IsectCtxt<'a>) -> &'a TriangleMesh {
+        &ctxt.meshes[self.mesh_idx as usize]
     }
 
-    pub fn uv<'a>(&'a self, meshes: &'a [TriangleMesh]) -> [Uv; 3] {
-        let uvs = &meshes[self.mesh_idx as usize].uvs;
+    fn vertex_indices<'a>(&self, mesh: &'a TriangleMesh) -> &'a [u32] {
+        &mesh.v_indices[3 * self.triangle_idx as usize..3 * (self.triangle_idx as usize + 1)]
+    }
+
+    pub fn vertices(&self, mesh: &TriangleMesh) -> [Pos; 3] {
+        let indices = self.vertex_indices(mesh);
+        [
+            mesh.vertices[indices[0] as usize],
+            mesh.vertices[indices[1] as usize],
+            mesh.vertices[indices[2] as usize],
+        ]
+    }
+
+    fn uv_indices<'a>(&self, mesh: &'a TriangleMesh) -> &'a [u32] {
+        &mesh.uv_indices[3 * self.triangle_idx as usize..3 * (self.triangle_idx as usize + 1)]
+    }
+
+    pub fn uv(&self, mesh: &TriangleMesh) -> [Uv; 3] {
+        let uvs = &mesh.uvs;
         // not all meshes have a texture that needs UV indexing
         if uvs.is_empty() {
             [Uv::new(0., 0.), Uv::new(1., 0.), Uv::new(1., 1.)]
         } else {
-            let idx = 3 * self.triangle_idx as usize;
-            [uvs[idx], uvs[idx + 1], uvs[idx + 2]]
+            let indices = self.uv_indices(mesh);
+            [
+                uvs[indices[0] as usize],
+                uvs[indices[1] as usize],
+                uvs[indices[2] as usize],
+            ]
         }
     }
 
-    pub fn bsdf<'a>(&self, meshes: &'a [TriangleMesh]) -> &'a Bsdf {
-        let mesh = &meshes[self.mesh_idx as usize];
-        &mesh.bsdf
+    fn normal_indices<'a>(&self, mesh: &'a TriangleMesh) -> &'a [u32] {
+        &mesh.n_indices[3 * self.triangle_idx as usize..3 * (self.triangle_idx as usize + 1)]
     }
 
-    pub fn area(&self, meshes: &[TriangleMesh]) -> Float {
-        let v = self.vertices(meshes);
+    fn normals(&self, mesh: &TriangleMesh) -> [Normal; 3] {
+        debug_assert!(!mesh.normals.is_empty());
+        let indices = self.normal_indices(mesh);
+        let ns = &mesh.normals;
+        [
+            ns[indices[0] as usize],
+            ns[indices[1] as usize],
+            ns[indices[2] as usize],
+        ]
+    }
+
+    pub fn area(&self, mesh: &TriangleMesh) -> Float {
+        let v = self.vertices(mesh);
         (v[1] - v[0]).cross(&(v[2] - v[0])).norm() * 0.5
     }
 }
 
 impl Object for Triangle {
     fn bbox(&self, m: &[TriangleMesh]) -> AABB {
-        let v = self.vertices(m);
-        AABB::new(v[0], v[1]).grow_to(v[2])
+        let mesh = &m[self.mesh_idx as usize];
+        let v = self.vertices(mesh);
+        AABB::new(v[0], v[1]).grow_to(v[2]).expand(1e-4)
     }
 
     fn intersect<'a>(
@@ -80,39 +128,40 @@ impl Object for Triangle {
         valid_t: Interval,
         ctxt: &mut IsectCtxt<'a>,
     ) -> Option<Intersection<'a>> {
-        let v = self.vertices(ctxt.meshes);
-        let uv = self.uv(ctxt.meshes);
-        let isect = triangle_intersect(ray, valid_t, v)?;
+        let mesh = self.mesh(ctxt);
+        let v = self.vertices(mesh);
+        let uv = self.uv(mesh);
+        let isect = triangle_intersect(ray, valid_t, &v)?;
         let b = isect.b;
+        let point = Pos::from(b[0] * v[0].coords + b[1] * v[1].coords + b[2] * v[2].coords);
         let uv = b[0] * uv[0] + b[1] * uv[1] + b[2] * uv[2];
-        // TODO: Interpolate vertex normals
         let normal = Normal::from_vec((v[1] - v[0]).cross(&(v[2] - v[0])));
-        let bsdf = self.bsdf(ctxt.meshes);
-        Some(Intersection::new(
-            ray.clone(),
-            isect.t,
-            isect.point,
-            normal,
-            uv,
-            bsdf,
-        ))
+        let shading_normal = if mesh.normals.is_empty() {
+            normal
+        } else {
+            let normals = self.normals(mesh);
+            Normal::from_vec(
+                b[0] * normals[0].vec() + b[1] * normals[1].vec() + b[2] * normals[2].vec(),
+            )
+        };
+        let bsdf = &mesh.bsdf;
+        Some(
+            Intersection::new(ray.clone(), isect.t, point, normal, uv, bsdf)
+                .set_shading_normal(shading_normal),
+        )
     }
 }
 
 pub struct TriangleIsect {
     b: Vec3,
     t: Float,
-    point: Pos,
 }
 
 // See <https://pbr-book.org/4ed/Shapes/Triangle_Meshes#RayndashTriangleIntersection>
-pub fn triangle_intersect(ray: &Ray, valid_t: Interval, v: &[Pos]) -> Option<TriangleIsect> {
-    debug_assert_eq!(v.len(), 3);
-
+pub fn triangle_intersect(ray: &Ray, valid_t: Interval, v: &[Pos; 3]) -> Option<TriangleIsect> {
     if (v[1] - v[0]).cross(&(v[2] - v[0])).norm_squared() == 0. {
         return None;
     }
-
     let v0 = v[0] - ray.o;
     let v1 = v[1] - ray.o;
     let v2 = v[2] - ray.o;
@@ -120,7 +169,7 @@ pub fn triangle_intersect(ray: &Ray, valid_t: Interval, v: &[Pos]) -> Option<Tri
     let kx = (kz + 1) % 3;
     let ky = (kz + 2) % 3;
     let k = [kx, ky, kz];
-    let d = permute(ray.d.vec(), [kx, ky, kz]);
+    let d = permute(ray.d.vec(), k);
     let mut v0 = permute(v0, k);
     let mut v1 = permute(v1, k);
     let mut v2 = permute(v2, k);
@@ -134,6 +183,9 @@ pub fn triangle_intersect(ray: &Ray, valid_t: Interval, v: &[Pos]) -> Option<Tri
     v1.y += s_y * v1.z;
     v2.x += s_x * v2.z;
     v2.y += s_y * v2.z;
+    // let e0 = v1.x * v2.y - v1.y * v2.x;
+    // let e1 = v2.x * v0.y - v2.y * v0.x;
+    // let e2 = v0.x * v1.y - v0.y * v1.x;
     let e0 = difference_of_products(v1.x, v2.y, v1.y, v2.x);
     let e1 = difference_of_products(v2.x, v0.y, v2.y, v0.x);
     let e2 = difference_of_products(v0.x, v1.y, v0.y, v1.x);
@@ -148,17 +200,14 @@ pub fn triangle_intersect(ray: &Ray, valid_t: Interval, v: &[Pos]) -> Option<Tri
     v1.z *= s_z;
     v2.z *= s_z;
     let t_scaled = e0 * v0.z + e1 * v1.z + e2 * v2.z;
-    if det < 0. && (t_scaled >= 0. || t_scaled < valid_t.last * det) {
-        return None;
-    } else if det > 0. && (t_scaled <= 0. || t_scaled > valid_t.last * det) {
+    let inv_det = 1. / det;
+    let t = t_scaled * inv_det;
+    if t < valid_t.start || t > valid_t.last {
         return None;
     }
-    let inv_det = 1. / det;
     let e = Vec3::new(e0, e1, e2);
     let b = e * inv_det;
-    let t = t_scaled * inv_det;
-    let point = Pos::from(b[0] * v0 + b[1] * v1 + b[2] * v2);
-    Some(TriangleIsect { b, t, point })
+    Some(TriangleIsect { b, t })
 }
 
 fn permute(vec: Vec3, idx: [usize; 3]) -> Vec3 {
@@ -176,7 +225,7 @@ mod tests {
 
     #[test]
     fn test_intersect() {
-        let triangle = [
+        let v = [
             Pos::new(1., -1., 1.),
             Pos::new(1., 1., 1.),
             Pos::new(1., 0., -1.),
@@ -186,14 +235,22 @@ mod tests {
             start: 0.,
             last: 10.,
         };
-        let isect = triangle_intersect(&ray, valid_t, &triangle).unwrap();
+        let isect = triangle_intersect(&ray, valid_t, &v).unwrap();
         assert_eq!(isect.t, 1.0);
         let b = isect.b;
         assert_eq!(b[0], b[1]);
         assert_eq!(b.sum(), 1.);
 
         let bsdf = Bsdf::Metal(Metal::new(Spectrum::white(), 0.5));
-        let mesh = TriangleMesh::new(vec![0, 1, 2], triangle.to_vec(), vec![], vec![], bsdf);
+        let mesh = TriangleMesh::new(
+            vec![0, 1, 2],
+            v.to_vec(),
+            vec![],
+            vec![],
+            vec![],
+            vec![],
+            bsdf,
+        );
         let meshes = [mesh];
         let mut ctxt = IsectCtxt {
             rng: RandEngine::seed_from_u64(42),
@@ -204,6 +261,25 @@ mod tests {
             triangle_idx: 0,
         };
         let isect = triangle.intersect(&ray, valid_t, &mut ctxt).unwrap();
-        assert_eq!(isect.normal.vec(), -ray.d.vec());
+        assert_eq!(isect.geo_normal.vec(), -ray.d.vec());
+        let ray = Ray {
+            o: Pos::new(0., 0., -1.),
+            ..ray
+        };
+        let isect = triangle_intersect(&ray, valid_t, &v).unwrap();
+        assert_eq!(isect.t, 1.0);
+        assert_eq!(isect.b, Vec3::new(0., 0., 1.));
+        let isect = triangle.intersect(&ray, valid_t, &mut ctxt).unwrap();
+        assert_eq!(isect.point, v[2]);
+        assert_eq!(isect.uv, Uv::new(1., 1.));
+
+        let ray = Ray {
+            d: WorldDir::normalize(1., 1., 2.),
+            ..ray
+        };
+        let isect = triangle.intersect(&ray, valid_t, &mut ctxt).unwrap();
+        assert_eq!(isect.point, v[1]);
+        assert_eq!(isect.uv, Uv::new(1., 0.));
+        assert!(isect.t > 1.);
     }
 }

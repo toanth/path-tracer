@@ -9,7 +9,8 @@ pub struct Intersection<'a> {
     pub ray: Ray,
     pub t: Float,
     pub point: Pos,
-    pub normal: Normal,
+    pub geo_normal: Normal,
+    pub shading_normal: Normal,
     pub front_face: bool,
     pub bsdf: &'a Bsdf,
     pub uv: Uv,
@@ -26,7 +27,8 @@ impl<'a> Intersection<'a> {
             ray,
             t,
             point,
-            normal,
+            geo_normal: normal,
+            shading_normal: normal,
             front_face,
             bsdf,
             uv,
@@ -34,9 +36,14 @@ impl<'a> Intersection<'a> {
         }
     }
 
+    pub fn set_shading_normal(mut self, n: Normal) -> Self {
+        self.shading_normal = if n.dot(&self.geo_normal) < 0. { -n } else { n };
+        self
+    }
+
     // TODO: Only use a single max_t parameter instead of an interval
     pub fn spawn_ray(&self, dir: WorldDir) -> Ray {
-        let mut n = self.normal.vec();
+        let mut n = self.geo_normal.vec();
         if dir.dot(&n) < 0. {
             n = -n;
         };

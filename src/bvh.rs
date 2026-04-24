@@ -231,7 +231,7 @@ impl BVHNode {
             self.bbox,
             (bbox.center() - isect.point).norm(),
         );
-        debug_assert!(valid_t.last >= isect.t);
+        debug_assert!(valid_t.last >= isect.t, "{0} {1}", valid_t.last, isect.t);
     }
 }
 
@@ -311,7 +311,7 @@ impl Object for BVH {
         ctxt: &mut IsectCtxt<'a>,
     ) -> Option<Intersection<'a>> {
         let negative = ray.inv_d.map(|d| d < 0.);
-        // return self.dbg_intersect_slow(ray, valid_t);
+        // return self.dbg_intersect_slow(ray, valid_t, ctxt);
         BVHNode::intersect(
             ray,
             negative.data.0[0],

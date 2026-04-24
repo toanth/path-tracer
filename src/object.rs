@@ -207,10 +207,10 @@ impl Object for Rotate /*<AXIS>*/ {
         let mut res = self.object.intersect(&ray, valid_t, ctxt);
         if let Some(isect) = &mut res {
             isect.point = Pos::from(self.transform_inv(isect.point.coords));
-            let normal = self.transform_inv(isect.normal.vec());
+            let normal = self.transform_inv(isect.geo_normal.vec());
             // normal.dbg_assert_normalized();
             // isect.normal = WorldDir::unchecked(normal);
-            isect.normal = Normal::from_vec(normal);
+            isect.geo_normal = Normal::from_vec(normal);
         }
         res
     }

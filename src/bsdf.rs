@@ -4,7 +4,7 @@ use crate::intersection::Intersection;
 use crate::pdf::{CosinePdf, SpherePdf, SurfacePdf};
 use crate::rand::{RandEngine, rand_dir};
 use crate::ray::Ray;
-use crate::spectrum::Spectrum;
+use crate::spectrum::{Spectrum, WaveLenCnt};
 use crate::texture::{SolidColor, Texture, TextureStore};
 use rand::RngExt;
 use std::fmt::Debug;
@@ -60,9 +60,7 @@ impl Bsdf {
     }
 }
 trait BsdfTrait: Debug + Send + Sync {
-    fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
-        0.
-    }
+    fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float;
 
     fn emission(&self, _isect: &Intersection) -> Spectrum {
         Spectrum::black()
@@ -88,7 +86,7 @@ impl Lambertian {
 
 impl BsdfTrait for Lambertian {
     fn pdf(&self, _r_in: &Ray, isect: &Intersection, r_out: &Ray) -> Float {
-        let cos_theta = r_out.d.dot(&isect.normal);
+        let cos_theta = r_out.d.dot(&isect.geo_normal);
         if cos_theta < 0. { 0. } else { cos_theta / PI }
     }
 
@@ -96,7 +94,7 @@ impl BsdfTrait for Lambertian {
         let attenuation = self.texture.value(isect.uv, &isect.point);
         Some(ScatterRes {
             attenuation,
-            scatter: ScatterType::Diffuse(SurfacePdf::Cosine(CosinePdf::new(isect.normal))),
+            scatter: ScatterType::Diffuse(SurfacePdf::Cosine(CosinePdf::new(isect.geo_normal))),
         })
     }
 }
@@ -117,10 +115,14 @@ impl Metal {
 }
 
 impl BsdfTrait for Metal {
+    fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
+        0. // not used
+    }
+
     fn scatter(&self, isect: &Intersection, rng: &mut RandEngine) -> Option<ScatterRes> {
-        let reflected = isect.ray.d.reflect(isect.normal);
+        let reflected = isect.ray.d.reflect(isect.geo_normal);
         let reflected = reflected.vec() + self.fuzz * rand_dir(rng).vec();
-        if reflected.dot(&isect.normal) <= 0. {
+        if reflected.dot(&isect.geo_normal) <= 0. {
             return None;
         }
         let ray = Ray::new(isect.point, WorldDir::from_vec(reflected), isect.ray.time);
@@ -143,6 +145,10 @@ impl Dielectric {
 }
 
 impl BsdfTrait for Dielectric {
+    fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
+        0. // not used
+    }
+
     fn scatter(&self, isect: &Intersection, rng: &mut RandEngine) -> Option<ScatterRes> {
         let attenuation = Spectrum::from_rgb(1., 1., 1.);
         let ri = if isect.front_face {
@@ -152,16 +158,16 @@ impl BsdfTrait for Dielectric {
         };
         let r_in = isect.ray.d;
         r_in.dbg_assert_normalized();
-        let cos_theta = -r_in.dot(&isect.normal);
+        let cos_theta = -r_in.dot(&isect.geo_normal);
         debug_assert!(cos_theta <= 1. + 1e-5, "{cos_theta}");
         let cos_theta = cos_theta.clamp(0.0, 1.0);
         let sin_theta = (1. - cos_theta * cos_theta).sqrt();
         let cant_refract = ri * sin_theta > 1.;
         let reflectance = Self::reflectance(cos_theta, ri);
         let dir = if cant_refract || reflectance > rng.random() {
-            r_in.reflect(isect.normal)
+            r_in.reflect(isect.geo_normal)
         } else {
-            r_in.refract(isect.normal, ri)
+            r_in.refract(isect.geo_normal, ri)
         };
         let ray = Ray::new(isect.point, dir, isect.ray.time);
         Some(ScatterRes {
@@ -227,6 +233,10 @@ impl DiffuseLight {
 }
 
 impl BsdfTrait for DiffuseLight {
+    fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
+        0.
+    }
+
     fn emission(&self, isect: &Intersection) -> Spectrum {
         if !isect.front_face {
             Spectrum::black()
@@ -239,3 +249,34 @@ impl BsdfTrait for DiffuseLight {
         None
     }
 }
+
+// // Not physically correct, but very well known and still interesting
+// #[derive(Debug, Clone)]
+// pub struct Phong {
+//     pub specular: Arc<dyn Texture>,
+//     pub diffuse: Arc<dyn Texture>,
+//     pub ambient: Arc<dyn Texture>,
+//     pub alpha: Float,
+// }
+//
+// impl BsdfTrait for Phong {
+//     fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
+//         todo!()
+//     }
+//
+//     fn scatter(&self, isect: &Intersection, rng: &mut RandEngine) -> Option<ScatterRes> {
+//         // let u = rng.random();
+//         // if u < self.alpha
+//         let diffuse = self.diffuse.value(isect.uv, &isect.point);
+//         let specular = self.specular.value(isect.uv, &isect.point);
+//         let diffuse = diffuse / FRAC_1_PI as WaveLenCnt;
+//         // let cos_r_v = isect.
+//         toDO: scatter attenuation depends on outgoing direction; so don't return that here. Instead
+//         let attenuation = diffuse + specular;
+//
+//         Some(ScatterRes {
+//             attenuation,
+//             scatter: ScatterType::Diffuse(SurfacePdf::Cosine(CosinePdf::new(isect.geo_normal))),
+//         })
+//     }
+// }

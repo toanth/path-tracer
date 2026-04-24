@@ -97,7 +97,7 @@ impl Object for Quad {
             return 0.0;
         };
         let dist_sq = isect.t * isect.t;
-        let cosine = ray.d.dot(&isect.normal).abs();
+        let cosine = ray.d.dot(&isect.geo_normal).abs();
         dist_sq / (cosine * self.area) + 1e-8
     }
 

@@ -34,8 +34,9 @@ use crate::camera::{Camera, CameraOpts, DebugInfo, RenderOpts};
 use crate::common::{Degree, Float, Res, Vec3};
 use crate::export::write_ppm;
 use crate::film::Film;
-use crate::geo::{Pos, WorldDir, WorldVec};
+use crate::geo::{Normal, Pos, WorldDir, WorldVec};
 use crate::gui::gui;
+use crate::import::load_obj;
 use crate::instance::Instance;
 use crate::medium::ConvexConstantMedium;
 use crate::object::{EnvMap, ObjList, Object, Rotate, Translate};
@@ -99,6 +100,7 @@ enum Scenes {
     CornellMetal,
     CornellSphere,
     Triangle,
+    BlenderMonkey,
     Default,
 }
 
@@ -880,10 +882,23 @@ fn triangle() -> RenderJob {
         Pos::new(1., 1., 1.),
         Pos::new(1., 0., -1.),
     ];
-    let normals = vec![];
+    let normals = vec![
+        Normal::normalize(1., 0., 0.),
+        Normal::normalize(0., 1., 0.),
+        Normal::normalize(0., 0., 1.),
+    ];
     let uvs = vec![];
     let bsdf = Bsdf::Metal(Metal::new(Spectrum::from_rgb(1., 0., 0.), 0.5));
-    let mesh = TriangleMesh::new(vec![0, 1, 2], vertices, normals, uvs, bsdf);
+    let indices = vec![0, 1, 2];
+    let mesh = TriangleMesh::new(
+        indices.clone(),
+        vertices,
+        indices.clone(),
+        normals,
+        indices.clone(),
+        uvs,
+        bsdf,
+    );
     let meshes = vec![mesh];
     let triangle = Triangle {
         mesh_idx: 0,
@@ -892,9 +907,28 @@ fn triangle() -> RenderJob {
     scene.add(triangle);
     scene.meshes = meshes;
     scene.finish();
-    let opts = RenderOpts::new(100);
-    let camera = Camera::new(CameraOpts::default());
+    let camera_opts = CameraOpts {
+        look_from: Pos::new(-1., 0., 1.),
+        look_at: Pos::origin(),
+        ..CameraOpts::default()
+    };
+    let camera = Camera::new(camera_opts);
+    let mut opts = RenderOpts::new(100);
+    opts.debug_info = DebugInfo::ShadingNormals;
     RenderJob::new(scene, camera, opts)
+}
+
+fn blender_monkey() -> Res<RenderJob> {
+    let mut scene = Scene::default();
+    let file = Path::new("images/monkey.obj");
+    let meshes = load_obj(file, scene.texture_store())?;
+    scene.meshes = meshes;
+    scene.finish();
+    let opts = RenderOpts::new(100);
+    let mut camera_opts = CameraOpts::default();
+    camera_opts.look_from = Pos::new(0., 0., 2.);
+    let camera = Camera::new(camera_opts);
+    Ok(RenderJob::new(scene, camera, opts))
 }
 
 fn select_scene(scene: Scenes) -> Res<RenderJob> {
@@ -925,6 +959,7 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
         Scenes::CornellMetal => cornell_metal(),
         Scenes::CornellSphere => cornell_sphere(),
         Scenes::Triangle => triangle(),
+        Scenes::BlenderMonkey => blender_monkey()?,
         Scenes::Default => final_scene(
             400,
             RenderOpts {

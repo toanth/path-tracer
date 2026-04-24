@@ -1,6 +1,6 @@
 use crate::bsdf::ScatterType;
 use crate::camera::{DebugInfo, RenderOpts};
-use crate::common::Float;
+use crate::common::{Float, dir_to_rgb};
 use crate::geo::IsectCtxt;
 use crate::object::Object;
 use crate::pdf::{HittablePdf, MixturePdf, Pdf};
@@ -53,12 +53,12 @@ impl<'a> Renderer<'a> {
                 DebugInfo::None | DebugInfo::ShowAABBs => res += emission * beta,
                 DebugInfo::NumBounces => {}
                 DebugInfo::NumAABBIntersections => res += Spectrum::repeat(isect.debug_cnt),
-                DebugInfo::Normals => {
-                    res = Spectrum::from_rgb_float(
-                        isect.normal.x + 1.,
-                        isect.normal.y + 1.,
-                        isect.normal.z + 1.,
-                    ) * 0.5;
+                DebugInfo::GeoNormals => {
+                    res = dir_to_rgb(isect.geo_normal.0);
+                    break;
+                }
+                DebugInfo::ShadingNormals => {
+                    res = dir_to_rgb(isect.shading_normal.0);
                     break;
                 }
                 DebugInfo::DistanceToCam => {

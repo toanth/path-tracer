@@ -6,7 +6,7 @@ use crate::object::{EnvMap, ObjList, Object};
 use crate::ray::Ray;
 use crate::spectrum::Spectrum;
 use crate::texture::TextureStore;
-use crate::triangle::TriangleMesh;
+use crate::triangle::{Triangle, TriangleMesh};
 use std::mem;
 use std::sync::Arc;
 
@@ -67,8 +67,21 @@ impl Scene {
 
     // TODO: Remove
     pub fn finish(&mut self) {
+        let mut num_triangles = 0;
+        for (mesh_idx, mesh) in self.meshes.iter().enumerate() {
+            num_triangles += mesh.vertices.len() / 3;
+            let mesh_idx = mesh_idx as u32;
+            for i in 0..mesh.v_indices.len() / 3 {
+                let triangle = Triangle {
+                    mesh_idx,
+                    triangle_idx: i as u32,
+                };
+                self.bvh.objects.push(Arc::new(triangle));
+            }
+        }
         let vec = mem::take(&mut self.bvh.objects);
         self.bvh = BVH::new(vec, &self.meshes);
+        eprintln!("Finished loading scene with {num_triangles} triangles");
     }
 
     pub fn intersect<'a>(

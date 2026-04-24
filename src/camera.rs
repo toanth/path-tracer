@@ -29,15 +29,21 @@ pub enum DebugInfo {
     NumBounces,
     NumAABBIntersections,
     ShowAABBs,
-    Normals,
+    GeoNormals,
+    ShadingNormals,
     DistanceToCam,
 }
 
 impl DebugInfo {
     pub fn greyscale(&self) -> bool {
         match self {
-            DebugInfo::None | DebugInfo::ShowAABBs | DebugInfo::Normals => false,
-            _ => true,
+            DebugInfo::None
+            | DebugInfo::ShowAABBs
+            | DebugInfo::GeoNormals
+            | DebugInfo::ShadingNormals => false,
+            DebugInfo::NumBounces | DebugInfo::NumAABBIntersections | DebugInfo::DistanceToCam => {
+                true
+            }
         }
     }
 }

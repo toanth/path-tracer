@@ -66,3 +66,15 @@ pub fn random_to_sphere(rng: &mut RandEngine, radius: Float, dist_sq: Float) -> 
     let y = phi.sin() * (1. - z * z).sqrt();
     WorldDir::from_vec(Vec3::new(x, y, z))
 }
+
+pub fn random_phong_direction(rng: &mut RandEngine, s: Float) -> WorldDir {
+    let r1: Float = rng.random();
+    let r2: Float = rng.random();
+    let theta = (1. - r1).powf(1. / (1. + s));
+    let phi = 2. * PI * r2;
+    WorldDir::from_vec(Vec3::new(
+        phi.cos() * theta.sin(),
+        phi.sin() * theta.sin(),
+        theta.cos(),
+    ))
+}

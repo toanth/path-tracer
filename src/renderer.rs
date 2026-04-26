@@ -99,7 +99,8 @@ impl<'a> Renderer<'a> {
             let mixture_pdf = MixturePdf::new(&light_pdf, &surface_pdf);
             let (dir, pdf_value) = mixture_pdf.generate(ctxt);
             let scattered = isect.spawn_ray(dir);
-            let scattering_pdf = isect.bsdf.pdf(&ray, &isect, &scattered);
+            // let scattering_pdf = isect.bsdf.pdf(&ray, &isect, &scattered);
+            let scattering_pdf = surface_pdf.value(scattered.d, ctxt);
             let eval = isect.bsdf.eval(&isect, &ray, &scattered);
             beta *= eval * (scattering_pdf / (pdf_value + 1e-9));
             ray = scattered;

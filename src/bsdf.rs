@@ -1,7 +1,7 @@
 use crate::common::{FRAC_1_PI, Float, PI};
 use crate::geo::{NormVecExtensions, VecExtensions, WorldDir};
 use crate::intersection::Intersection;
-use crate::pdf::{CosinePdf, SpherePdf, SurfacePdf};
+use crate::pdf::{CosinePdf, PhongPdf, SpherePdf, SurfacePdf};
 use crate::rand::{RandEngine, rand_dir};
 use crate::ray::Ray;
 use crate::spectrum::{Spectrum, WaveLenCnt};
@@ -42,17 +42,6 @@ impl Bsdf {
         }
     }
 
-    pub fn pdf(&self, r_in: &Ray, isect: &Intersection, r_out: &Ray) -> Float {
-        match self {
-            Bsdf::Dielectric(bsdf) => bsdf.pdf(r_in, isect, r_out),
-            Bsdf::DiffuseLight(bsdf) => bsdf.pdf(r_in, isect, r_out),
-            Bsdf::Isotropic(bsdf) => bsdf.pdf(r_in, isect, r_out),
-            Bsdf::Lambertian(bsdf) => bsdf.pdf(r_in, isect, r_out),
-            Bsdf::Metal(bsdf) => bsdf.pdf(r_in, isect, r_out),
-            Bsdf::Phong(bsdf) => bsdf.pdf(r_in, isect, r_out),
-        }
-    }
-
     pub fn eval(&self, isect: &Intersection, r_in: &Ray, r_out: &Ray) -> Spectrum {
         match self {
             Bsdf::Dielectric(bsdf) => bsdf.eval(isect, r_in.d, r_out.d),
@@ -76,14 +65,9 @@ impl Bsdf {
     }
 }
 trait BsdfTrait: Debug + Send + Sync {
-    fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float;
-
     fn emission(&self, _isect: &Intersection, _depth: usize) -> Spectrum {
         Spectrum::black()
     }
-
-    // TODO: redesign by removing the Pdf trait?
-    // TODO: Remove
 
     fn scatter_type(&self, isect: &Intersection, _rng: &mut RandEngine) -> ScatterType;
 
@@ -105,11 +89,6 @@ impl Lambertian {
 }
 
 impl BsdfTrait for Lambertian {
-    fn pdf(&self, _r_in: &Ray, isect: &Intersection, r_out: &Ray) -> Float {
-        let cos_theta = r_out.d.dot(&isect.geo_normal);
-        if cos_theta < 0. { 0. } else { cos_theta / PI }
-    }
-
     fn scatter_type(&self, isect: &Intersection, _rng: &mut RandEngine) -> ScatterType {
         ScatterType::Diffuse(SurfacePdf::Cosine(CosinePdf::new(isect.geo_normal)))
     }
@@ -135,10 +114,6 @@ impl Metal {
 }
 
 impl BsdfTrait for Metal {
-    fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
-        0. // not used
-    }
-
     // TODO: This hard-codes that we're not sampling light sources for metal surfaces, which seems like a bad idea depending on fuzz.
     // instead, we should use some roughness factor
     fn scatter_type(&self, isect: &Intersection, rng: &mut RandEngine) -> ScatterType {
@@ -179,10 +154,6 @@ impl Dielectric {
 }
 
 impl BsdfTrait for Dielectric {
-    fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
-        0. // not used
-    }
-
     fn scatter_type(&self, isect: &Intersection, rng: &mut RandEngine) -> ScatterType {
         let ri = if isect.front_face {
             1. / self.refraction_index
@@ -244,10 +215,6 @@ impl Isotropic {
 }
 
 impl BsdfTrait for Isotropic {
-    fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
-        FRAC_1_PI / 4.
-    }
-
     fn scatter_type(&self, _isect: &Intersection, _rng: &mut RandEngine) -> ScatterType {
         ScatterType::Diffuse(SurfacePdf::Sphere(SpherePdf))
     }
@@ -273,10 +240,6 @@ impl DiffuseLight {
 }
 
 impl BsdfTrait for DiffuseLight {
-    fn pdf(&self, _r_in: &Ray, _isect: &Intersection, _r_out: &Ray) -> Float {
-        0.
-    }
-
     fn emission(&self, isect: &Intersection, _depth: usize) -> Spectrum {
         if !isect.front_face {
             Spectrum::black()
@@ -333,13 +296,16 @@ impl BsdfTrait for Phong {
         }
     }
 
-    fn pdf(&self, _r_in: &Ray, isect: &Intersection, r_out: &Ray) -> Float {
-        let cos_theta = r_out.d.dot(&isect.geo_normal);
-        if cos_theta < 0. { 0. } else { cos_theta / PI }
-    }
-
     fn scatter_type(&self, isect: &Intersection, _rng: &mut RandEngine) -> ScatterType {
-        ScatterType::Diffuse(SurfacePdf::Cosine(CosinePdf::new(isect.geo_normal)))
+        let specular = self.specular.value(isect.uv, &isect.point).0.sum();
+        let diffuse = self.diffuse.value(isect.uv, &isect.point).0.sum();
+        let specular_p = (specular / (specular + diffuse + 1e-5)).clamp(0.1, 0.9) as Float;
+        ScatterType::Diffuse(SurfacePdf::Phong(PhongPdf::new(
+            isect.geo_normal,
+            specular_p,
+            self.shininess,
+            isect.ray.d,
+        )))
     }
 
     fn eval(&self, isect: &Intersection, w_in: WorldDir, w_out: WorldDir) -> Spectrum {

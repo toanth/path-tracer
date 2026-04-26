@@ -1,12 +1,13 @@
 use crate::camera::{Camera, CameraOpts, DebugInfo, RenderOpts};
 use crate::common::{Res, Vec3};
 use crate::export::{write_greyscale_dbg, write_image, write_ppm};
+use crate::import::import_scene_from_obj;
 use crate::{RenderJob, Scenes, select_scene};
 use eframe::{Frame, egui};
 use egui::{
     Button, ColorImage, ComboBox, Image, Key, Panel, ProgressBar, ScrollArea, Slider, Ui, Widget,
 };
-use egui_file_dialog::FileDialog;
+use egui_file_dialog::{DialogMode, FileDialog};
 use std::sync::atomic::Ordering::Relaxed;
 use std::thread;
 use std::thread::JoinHandle;
@@ -72,14 +73,14 @@ impl Gui {
         self.job = select_scene(scene)?;
         self.job.render_opts.debug_info = debug;
         self.original_camera = self.cam_opts().clone();
-        self.start_render()
+        Ok(self.start_render())
     }
 
-    fn start_render(&mut self) -> Res<JoinHandle<()>> {
+    fn start_render(&mut self) -> JoinHandle<()> {
         let job = self.job.clone();
         self.render_start = Instant::now();
         self.elapsed = None;
-        Ok(thread::spawn(move || job.render_interactive()))
+        thread::spawn(move || job.render_interactive())
     }
 
     fn cam_opts(&self) -> &CameraOpts {
@@ -94,7 +95,7 @@ impl Gui {
             if button.clicked() && *self.cam_opts() != self.original_camera {
                 self.job.camera.stop.store(true, Relaxed);
                 self.job.camera = Camera::new(self.original_camera.clone());
-                self.start_render().unwrap();
+                self.start_render();
             }
             ui.label(format!(
                 "Resolution: {0}x{1}",
@@ -170,7 +171,7 @@ impl Gui {
                 self.job.camera.stop.store(true, Relaxed);
                 self.job.camera = Camera::new(self.cam_opts().clone());
                 self.job.render_opts = opts;
-                self.start_render().unwrap();
+                self.start_render();
                 return;
             }
 
@@ -246,11 +247,11 @@ impl Gui {
             return;
         }
         let s = if ui.input(|i| i.modifiers.shift) {
-            4.
+            2.
         } else if ui.input(|i| i.modifiers.alt) {
-            0.25
+            1. / 32.
         } else {
-            1.
+            0.25
         };
         let actions = [
             (Key::W, Self::move_cam(s * Vec3::new(0., 0., 1.))),
@@ -276,7 +277,7 @@ impl Gui {
             if ui.input(|i| i.key_pressed(*key)) {
                 self.job.camera.stop.store(true, Relaxed);
                 self.job.camera = cmd(&self.job.camera);
-                self.start_render().unwrap();
+                self.start_render();
             }
         }
     }
@@ -288,6 +289,10 @@ impl eframe::App for Gui {
             Panel::top("top bar").show_inside(ui, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| {
                     ui.menu_button("File", |ui| {
+                        if ui.add(Button::new("⤓ Import")).clicked() {
+                            self.file_dialog.pick_file();
+                        }
+                        ui.separator();
                         if ui
                             .add_enabled(self.elapsed.is_some(), Button::new("🖫 Save"))
                             .clicked()
@@ -326,9 +331,26 @@ impl eframe::App for Gui {
 
             self.file_dialog.update(ui);
             if let Some(path) = self.file_dialog.take_picked() {
+                match self.file_dialog.mode() {
+                    DialogMode::PickFile => {
+                        match import_scene_from_obj(&path) {
+                            Err(e) => {
+                                self.error = Some(e.to_string());
+                            }
+                            Ok(job) => {
+                                self.job = job;
+                                self.start_render();
+                            }
+                        }
+                    }
+                    DialogMode::SaveFile => {
+
                 let film = self.job.camera.film.lock().unwrap();
                 if let Err(e) = write_image(&*film, &path) {
                     self.error = Some(e.to_string());
+                }
+                    }
+                    _ => {}
                 }
             }
 

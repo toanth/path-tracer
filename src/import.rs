@@ -1,13 +1,16 @@
-use crate::bsdf::{Bsdf, Lambertian, Metal, Phong};
+use crate::RenderJob;
+use crate::bsdf::{Bsdf, Phong};
+use crate::camera::{Camera, CameraOpts, RenderOpts};
 use crate::common::{Float, Res};
 use crate::geo::{Normal, Pos, Uv};
+use crate::scene::Scene;
 use crate::spectrum::Spectrum;
 use crate::texture::TextureStore;
 use crate::triangle::TriangleMesh;
 use itertools::Itertools;
 use std::mem;
 use std::path::Path;
-use tobj::{LoadError, LoadOptions, Material};
+use tobj::{LoadOptions, Material};
 
 pub fn load_obj(path: &Path, store: &mut TextureStore) -> Res<Vec<TriangleMesh>> {
     let opts = LoadOptions {
@@ -47,17 +50,16 @@ pub fn load_obj(path: &Path, store: &mut TextureStore) -> Res<Vec<TriangleMesh>>
             .collect_vec();
         let max_idx = indices.iter().max().copied().unwrap() as usize;
         assert!(vertices.len() > max_idx);
-        // TODO
-        // let bsdf = Bsdf::Lambertian(Lambertian::new_with_color(
-        //     Spectrum::from_rgb(0., 0.1, 0.5),
-        //     store,
-        // ));
         let bsdf = if let Some(m) = mesh.material_id {
             mat[m].clone()
         } else {
+            eprintln!(
+                "Warning: Missing texture for '{}' in file '{path:?}'",
+                m.name
+            );
             Bsdf::Phong(Phong::new_with_color(
-                Spectrum::from_rgb(0.1, 0.3, 0.2),
-                Spectrum::from_rgb(0., 1., 1.),
+                Spectrum::from_rgb(0.1, 0.5, 0.2),
+                Spectrum::from_rgb(0.2, 1., 1.),
                 Spectrum::from_rgb(0., 0., 1.),
                 0.5,
                 store,
@@ -91,4 +93,16 @@ fn handle_materials(mat: &Material, store: &mut TextureStore) -> Bsdf {
         store,
     );
     Bsdf::Phong(phong)
+}
+
+pub fn import_scene_from_obj(file: &Path) -> Res<RenderJob> {
+    let mut scene = Scene::new_with_black_env();
+    let meshes = load_obj(file, scene.texture_store())?;
+    scene.meshes = meshes;
+    scene.finish();
+    let opts = RenderOpts::new(100);
+    let mut camera_opts = CameraOpts::default();
+    camera_opts.look_from = Pos::new(0., 0., 2.);
+    let camera = Camera::new(camera_opts);
+    Ok(RenderJob::new(scene, camera, opts))
 }

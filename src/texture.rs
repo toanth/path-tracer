@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::ptr::addr_eq;
 use std::sync::Arc;
 
+// TODO: Different traits depending on what the texture returns (Spectrum or Float)
 pub trait Texture: Debug + Send + Sync {
     fn value(&self, uv: Uv, point: &Pos) -> Spectrum;
 }

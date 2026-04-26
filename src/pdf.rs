@@ -128,6 +128,7 @@ impl Pdf for MixturePdf<'_> {
     fn generate(&self, ctxt: &mut IsectCtxt<'_>) -> (WorldDir, Float) {
         let mut a = &self.a;
         let mut b = &self.b;
+        // TODO: Make this depend on the roughness of the material
         if ctxt.rng.random_bool(0.5) {
             mem::swap(&mut a, &mut b);
         }

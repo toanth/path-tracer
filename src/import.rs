@@ -1,4 +1,4 @@
-use crate::bsdf::{Bsdf, Lambertian, Metal};
+use crate::bsdf::{Bsdf, Lambertian, Metal, Phong};
 use crate::common::{Float, Res};
 use crate::geo::{Normal, Pos, Uv};
 use crate::spectrum::Spectrum;
@@ -14,7 +14,11 @@ pub fn load_obj(path: &Path, store: &mut TextureStore) -> Res<Vec<TriangleMesh>>
         triangulate: true,
         ..tobj::OFFLINE_RENDERING_LOAD_OPTIONS
     };
-    let (models, _mat) = tobj::load_obj(path, &opts)?;
+    let (models, mat) = tobj::load_obj(path, &opts)?;
+    let mat = mat?
+        .iter()
+        .map(|m| handle_materials(m, store))
+        .collect_vec();
     let mut res = vec![];
     for mut m in models {
         let mesh = &mut m.mesh;
@@ -44,10 +48,21 @@ pub fn load_obj(path: &Path, store: &mut TextureStore) -> Res<Vec<TriangleMesh>>
         let max_idx = indices.iter().max().copied().unwrap() as usize;
         assert!(vertices.len() > max_idx);
         // TODO
-        let bsdf = Bsdf::Lambertian(Lambertian::new_with_color(
-            Spectrum::from_rgb(0., 0.1, 0.5),
-            store,
-        ));
+        // let bsdf = Bsdf::Lambertian(Lambertian::new_with_color(
+        //     Spectrum::from_rgb(0., 0.1, 0.5),
+        //     store,
+        // ));
+        let bsdf = if let Some(m) = mesh.material_id {
+            mat[m].clone()
+        } else {
+            Bsdf::Phong(Phong::new_with_color(
+                Spectrum::from_rgb(0.1, 0.3, 0.2),
+                Spectrum::from_rgb(0., 1., 1.),
+                Spectrum::from_rgb(0., 0., 1.),
+                0.5,
+                store,
+            ))
+        };
 
         let mesh = TriangleMesh::new(
             indices,
@@ -61,4 +76,19 @@ pub fn load_obj(path: &Path, store: &mut TextureStore) -> Res<Vec<TriangleMesh>>
         res.push(mesh);
     }
     Ok(res)
+}
+
+fn handle_materials(mat: &Material, store: &mut TextureStore) -> Bsdf {
+    let ambient = mat.ambient.unwrap_or([0.; 3]);
+    let diffuse = mat.diffuse.unwrap_or([0.; 3]);
+    let specular = mat.specular.unwrap_or([0.; 3]);
+    let shininess = mat.shininess.unwrap_or(1.) as Float;
+    let phong = Phong::new_with_color(
+        Spectrum::from_rgb_arr(ambient),
+        Spectrum::from_rgb_arr(specular),
+        Spectrum::from_rgb_arr(diffuse),
+        shininess,
+        store,
+    );
+    Bsdf::Phong(phong)
 }

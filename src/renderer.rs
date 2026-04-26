@@ -48,7 +48,7 @@ impl<'a> Renderer<'a> {
                     .intersect(&ray, (0. ..=Float::INFINITY).into(), ctxt)
                     .unwrap()
             });
-            let emission = isect.bsdf.emission(&isect);
+            let emission = isect.bsdf.emission(&isect, depth);
             match self.debug_info {
                 DebugInfo::None | DebugInfo::ShowAABBs => res += emission * beta,
                 DebugInfo::NumBounces => {}
@@ -80,13 +80,14 @@ impl<'a> Renderer<'a> {
                 }
             }
             depth += 1;
-            let Some(res) = isect.bsdf.scatter(&isect, &mut ctxt.rng) else {
-                break;
-            };
+            let scatter_type = isect.bsdf.scatter_type(&isect, &mut ctxt.rng);
 
-            beta *= res.attenuation;
-            let surface_pdf = match res.scatter {
+            let surface_pdf = match scatter_type {
                 ScatterType::Specular(new_ray) => {
+                    let Some(new_ray) = new_ray else {
+                        break;
+                    };
+                    beta *= isect.bsdf.eval(&isect, &ray, &new_ray);
                     ray = new_ray;
                     continue;
                 }
@@ -97,7 +98,8 @@ impl<'a> Renderer<'a> {
             let (dir, pdf_value) = mixture_pdf.generate(ctxt);
             let scattered = isect.spawn_ray(dir);
             let scattering_pdf = isect.bsdf.pdf(&ray, &isect, &scattered);
-            beta *= scattering_pdf / (pdf_value + 1e-9);
+            let eval = isect.bsdf.eval(&isect, &ray, &scattered);
+            beta *= eval * (scattering_pdf / (pdf_value + 1e-9));
             ray = scattered;
         }
         if self.debug_info == DebugInfo::NumBounces {

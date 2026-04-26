@@ -65,6 +65,10 @@ impl<const N: usize> SpectrumWith<N> {
         Self::from_rgb(r as WaveLenCnt, g as WaveLenCnt, b as WaveLenCnt)
     }
 
+    pub fn from_rgb_arr([r, g, b]: [WaveLenCnt; 3]) -> Self {
+        Self::from_rgb(r, g, b)
+    }
+
     pub fn new_from_samples(samples: &[WaveLenCnt], wavelengths: &[Wavelength]) -> Self {
         assert_eq!(samples.len(), wavelengths.len());
         assert!(!wavelengths.is_empty());

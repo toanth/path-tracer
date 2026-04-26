@@ -211,6 +211,7 @@ impl Object for Rotate /*<AXIS>*/ {
             // normal.dbg_assert_normalized();
             // isect.normal = WorldDir::unchecked(normal);
             isect.geo_normal = Normal::from_vec(normal);
+            isect.shading_normal = Normal::from_vec(self.transform_inv(isect.shading_normal.vec()));
         }
         res
     }

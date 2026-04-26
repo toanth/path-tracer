@@ -90,7 +90,7 @@ impl Lambertian {
 
 impl BsdfTrait for Lambertian {
     fn scatter_type(&self, isect: &Intersection, _rng: &mut RandEngine) -> ScatterType {
-        ScatterType::Diffuse(SurfacePdf::Cosine(CosinePdf::new(isect.geo_normal)))
+        ScatterType::Diffuse(SurfacePdf::Cosine(CosinePdf::new(isect.shading_normal)))
     }
 
     fn eval(&self, isect: &Intersection, _w_in: WorldDir, _w_out: WorldDir) -> Spectrum {
@@ -117,7 +117,7 @@ impl BsdfTrait for Metal {
     // TODO: This hard-codes that we're not sampling light sources for metal surfaces, which seems like a bad idea depending on fuzz.
     // instead, we should use some roughness factor
     fn scatter_type(&self, isect: &Intersection, rng: &mut RandEngine) -> ScatterType {
-        let reflected = isect.ray.d.reflect(isect.geo_normal);
+        let reflected = isect.ray.d.reflect(isect.shading_normal);
         let reflected = reflected.vec() + self.fuzz * rand_dir(rng).vec();
         if reflected.dot(&isect.geo_normal) <= 0. {
             return ScatterType::Specular(None);
@@ -162,17 +162,26 @@ impl BsdfTrait for Dielectric {
         };
         let r_in = isect.ray.d;
         r_in.dbg_assert_normalized();
-        let cos_theta = -r_in.dot(&isect.geo_normal);
+        let cos_theta = -r_in.dot(&isect.shading_normal);
         debug_assert!(cos_theta <= 1. + 1e-5, "{cos_theta}");
         let cos_theta = cos_theta.clamp(0.0, 1.0);
         let sin_theta = (1. - cos_theta * cos_theta).sqrt();
         let cant_refract = ri * sin_theta > 1.;
         let reflectance = Self::reflectance(cos_theta, ri);
         let dir = if cant_refract || reflectance > rng.random() {
-            r_in.reflect(isect.geo_normal)
+            let dir = r_in.reflect(isect.shading_normal);
+            if dir.dot(&isect.geo_normal) <= 0. {
+                return ScatterType::Specular(None);
+            }
+            dir
         } else {
-            r_in.refract(isect.geo_normal, ri)
+            let dir = r_in.refract(isect.shading_normal, ri);
+            if dir.dot(&isect.geo_normal) >= 0. {
+                return ScatterType::Specular(None);
+            }
+            dir
         };
+
         let ray = Ray::new(isect.point, dir, isect.ray.time);
         ScatterType::Specular(Some(ray))
     }
@@ -301,7 +310,7 @@ impl BsdfTrait for Phong {
         let diffuse = self.diffuse.value(isect.uv, &isect.point).0.sum();
         let specular_p = (specular / (specular + diffuse + 1e-5)).clamp(0.1, 0.9) as Float;
         ScatterType::Diffuse(SurfacePdf::Phong(PhongPdf::new(
-            isect.geo_normal,
+            isect.shading_normal,
             specular_p,
             self.shininess,
             isect.ray.d,
@@ -312,7 +321,7 @@ impl BsdfTrait for Phong {
         let diffuse = self.diffuse.value(isect.uv, &isect.point);
         let specular = self.specular.value(isect.uv, &isect.point);
         let diffuse = diffuse / FRAC_1_PI as WaveLenCnt;
-        let reflected = w_in.reflect(isect.geo_normal); // TODO: Use shading normal everywhere
+        let reflected = w_in.reflect(isect.shading_normal);
         let cos = reflected.dot(&w_out).max(0.);
         let specular =
             specular * (self.shininess + 2.) / (PI as WaveLenCnt * 2.) * cos.powf(self.shininess);

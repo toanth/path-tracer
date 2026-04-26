@@ -142,7 +142,7 @@ impl Pdf for HittablePdf<'_> {
     }
 
     fn generate(&self, ctxt: &mut IsectCtxt<'_>) -> (WorldDir, Float) {
-        let dir = self.obj.random(&self.origin, self.time, ctxt);
+        let dir = self.obj.sample_dir_from(&self.origin, self.time, ctxt);
         (dir, self.value(dir, ctxt))
     }
 }

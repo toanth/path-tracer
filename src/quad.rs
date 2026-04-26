@@ -101,7 +101,7 @@ impl Object for Quad {
         dist_sq / (cosine * self.area) + 1e-8
     }
 
-    fn random(&self, origin: &Pos, _time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
+    fn sample_dir_from(&self, origin: &Pos, _time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
         let p =
             self.q + ctxt.rng.random::<Float>() * self.u.0 + ctxt.rng.random::<Float>() * self.v.0;
         WorldDir::from_vec(p - origin)

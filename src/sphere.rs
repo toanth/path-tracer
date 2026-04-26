@@ -5,7 +5,7 @@ use crate::geo::{
 };
 use crate::intersection::Intersection;
 use crate::object::Object;
-use crate::rand::random_to_sphere;
+use crate::rand::{rand_dir, random_to_sphere};
 use crate::ray::{Ray, UnnormalizedRay};
 use crate::triangle::TriangleMesh;
 use nalgebra::Unit;
@@ -134,18 +134,24 @@ impl Object for Sphere {
         let Some(isect) = self.isect_impl(ray, INF_RAY) else {
             return 0.;
         };
+        if isect.t < self.radius {
+            return 1. / (4. * PI);
+        }
         let dist_sq = isect.t * isect.t;
         let cos_theta_max = (1. - self.radius * self.radius / dist_sq).sqrt();
         let solid_angle = 2. * PI * (1.0 - cos_theta_max);
-        1. / solid_angle + 1e-8
+        1. / solid_angle.max(1e-8)
     }
 
-    fn random(&self, origin: &Pos, time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
+    fn sample_dir_from(&self, origin: &Pos, time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
         let mid = self.mid.at(time);
         let dist = mid - origin;
+        let dist_sq = dist.norm_squared();
+        if dist_sq < self.radius * self.radius {
+            return rand_dir(&mut ctxt.rng);
+        }
         let from_mid = Normal::from_vec(mid - origin);
         let uvw = ONB::new(from_mid);
-        let dist_sq = dist.norm_squared();
         WorldDir::unchecked(
             uvw.transform(random_to_sphere(&mut ctxt.rng, self.radius, dist_sq).vec()),
         )

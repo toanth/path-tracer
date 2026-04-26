@@ -21,11 +21,11 @@ pub trait Object: Debug + Send + Sync {
         _ctxt: &mut IsectCtxt<'a>,
     ) -> Option<Intersection<'a>>;
 
-    fn pdf_value(&self, _ray: &Ray, _rtxt: &mut IsectCtxt<'_>) -> Float {
+    fn pdf_value(&self, _ray: &Ray, _ctxt: &mut IsectCtxt<'_>) -> Float {
         0.
     }
 
-    fn random(&self, _origin: &Pos, _time: Float, _ctxt: &mut IsectCtxt) -> WorldDir {
+    fn sample_dir_from(&self, _origin: &Pos, _time: Float, _ctxt: &mut IsectCtxt) -> WorldDir {
         WorldDir::normalize(1., 0., 0.)
     }
 }
@@ -82,7 +82,7 @@ impl Object for EnvMap {
         1.
     }
 
-    fn random(&self, _origin: &Pos, _time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
+    fn sample_dir_from(&self, _origin: &Pos, _time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
         rand_dir(&mut ctxt.rng)
     }
 }
@@ -266,10 +266,10 @@ impl Object for ObjList {
             * weight
     }
 
-    fn random(&self, origin: &Pos, time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
+    fn sample_dir_from(&self, origin: &Pos, time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
         self.objects
             .choose(&mut ctxt.rng)
             .unwrap()
-            .random(origin, time, ctxt)
+            .sample_dir_from(origin, time, ctxt)
     }
 }

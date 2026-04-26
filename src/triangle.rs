@@ -1,8 +1,9 @@
 use crate::bsdf::Bsdf;
 use crate::common::{Float, Interval, Vec3, difference_of_products};
-use crate::geo::{AABB, IsectCtxt, Normal, Pos, Uv};
+use crate::geo::{AABB, INF_RAY, IsectCtxt, Normal, Pos, Uv, WorldDir};
 use crate::intersection::Intersection;
 use crate::object::Object;
+use crate::rand::random_triangle;
 use crate::ray::Ray;
 use std::sync::Arc;
 
@@ -123,7 +124,8 @@ impl Triangle {
         ]
     }
 
-    pub fn area(&self, mesh: &TriangleMesh) -> Float {
+    pub fn area(&self, meshes: &[TriangleMesh]) -> Float {
+        let mesh = &meshes[self.mesh_idx as usize];
         let v = self.vertices(mesh);
         (v[1] - v[0]).cross(&(v[2] - v[0])).norm() * 0.5
     }
@@ -164,6 +166,26 @@ impl Object for Triangle {
                 .set_shading_normal(shading_normal),
         )
     }
+
+    fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt<'_>) -> Float {
+        let v = self.vertices(self.mesh(ctxt));
+        let Some(isect) = triangle_intersect(ray, INF_RAY, &v) else {
+            return 0.0;
+        };
+        let area = self.area(ctxt.meshes);
+        let normal = Normal::from_vec((v[1] - v[0]).cross(&(v[2] - v[0])));
+        let cos = normal.dot(&-ray.d);
+        isect.t * isect.t / (cos * area)
+    }
+
+    fn sample_dir_from(&self, origin: &Pos, _time: Float, ctxt: &mut IsectCtxt) -> WorldDir {
+        let barycentric = random_triangle(&mut ctxt.rng);
+        let v = self.vertices(self.mesh(ctxt));
+        let p = v[0].coords * barycentric[0]
+            + v[1].coords * barycentric[1]
+            + v[2].coords * barycentric[2];
+        WorldDir::from_vec(p - origin.coords)
+    }
 }
 
 pub struct TriangleIsect {
@@ -197,9 +219,6 @@ pub fn triangle_intersect(ray: &Ray, valid_t: Interval, v: &[Pos; 3]) -> Option<
     v1.y += s_y * v1.z;
     v2.x += s_x * v2.z;
     v2.y += s_y * v2.z;
-    // let e0 = v1.x * v2.y - v1.y * v2.x;
-    // let e1 = v2.x * v0.y - v2.y * v0.x;
-    // let e2 = v0.x * v1.y - v0.y * v1.x;
     let e0 = difference_of_products(v1.x, v2.y, v1.y, v2.x);
     let e1 = difference_of_products(v2.x, v0.y, v2.y, v0.x);
     let e2 = difference_of_products(v0.x, v1.y, v0.y, v1.x);

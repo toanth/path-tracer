@@ -78,3 +78,11 @@ pub fn random_phong_direction(rng: &mut RandEngine, s: Float) -> WorldDir {
         theta.cos(),
     ))
 }
+
+pub fn random_triangle(rng: &mut RandEngine) -> Vec3 {
+    let su0 = rng.random::<Float>().sqrt();
+    let u = 1. - su0;
+    let v = rng.random::<Float>() * su0;
+    let w = 1. - u - v;
+    Vec3::new(u, v, w)
+}

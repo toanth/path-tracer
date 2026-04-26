@@ -190,7 +190,7 @@ impl BsdfTrait for Dielectric {
         if !isect.front_face
             && let Some(attenuation) = self.absorption
         {
-            let dist = (isect.point - isect.ray.o).norm() as WaveLenCnt;
+            let dist = isect.t as WaveLenCnt;
             let res = attenuation.0.map(|w| (-dist * w).exp());
             Spectrum::from_underlying(res)
         } else {

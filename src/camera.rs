@@ -48,7 +48,7 @@ impl DebugInfo {
     }
 }
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub struct RenderOpts {
     /// The number of samples per pixel; samples are stratified across the pixel
     pub spp: usize,
@@ -56,6 +56,8 @@ pub struct RenderOpts {
     pub max_depth: usize,
     /// Start doing russian roulette at this depth
     pub min_rr_depth: usize,
+    /// Minimum probability to continue a path
+    pub min_rr_prob: Float,
     /// Number of threads, or `None` to autodetect
     pub num_threads: Option<usize>,
     /// If true, the ray tracer will iterate repeatedly over the image, with smaller spp per iteration
@@ -70,6 +72,7 @@ impl RenderOpts {
             spp: samples_per_pixel,
             max_depth: 50,
             min_rr_depth: 1,
+            min_rr_prob: 0.01,
             num_threads: None,
             interactive: false,
             debug_info: DebugInfo::None,
@@ -163,7 +166,7 @@ pub struct PixelCoords {
 
 #[derive(Debug, Clone)]
 pub struct Camera {
-    opts: CameraOpts,
+    pub opts: CameraOpts,
     pub film: Arc<Mutex<Film>>,
     pixel00_loc: Pos,
     pixel_delta_u: Vec3,

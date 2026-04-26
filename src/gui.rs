@@ -150,6 +150,11 @@ impl Gui {
                 .update_while_editing(false)
                 .text("Min RR Depth")
                 .ui(ui);
+            let mut min_rr_prob = self.job.render_opts.min_rr_prob;
+            Slider::new(&mut min_rr_prob, 0. ..=0.1)
+                .update_while_editing(false)
+                .text("Min RR Probability")
+                .ui(ui);
 
             let mut debug_count = self.job.render_opts.debug_info;
             ComboBox::from_label("Debug")
@@ -163,6 +168,7 @@ impl Gui {
                 spp,
                 max_depth,
                 min_rr_depth,
+                min_rr_prob,
                 num_threads: Some(num_threads),
                 interactive: true,
                 debug_info: debug_count,
@@ -247,9 +253,9 @@ impl Gui {
             return;
         }
         let s = if ui.input(|i| i.modifiers.shift) {
-            2.
+            5.
         } else if ui.input(|i| i.modifiers.alt) {
-            1. / 32.
+            1. / 64.
         } else {
             0.25
         };

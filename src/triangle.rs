@@ -4,6 +4,7 @@ use crate::geo::{AABB, IsectCtxt, Normal, Pos, Uv};
 use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::ray::Ray;
+use std::sync::Arc;
 
 #[derive(Debug)]
 pub struct TriangleMesh {
@@ -48,6 +49,19 @@ impl TriangleMesh {
             reverse_orientation: false,
             bsdf,
         }
+    }
+
+    // TODO: Don't use Arcs
+    pub fn triangles(&self, mesh_idx: u32) -> Vec<Arc<dyn Object>> {
+        let mut res: Vec<Arc<dyn Object>> = vec![];
+        for i in 0..self.v_indices.len() / 3 {
+            let triangle = Triangle {
+                mesh_idx,
+                triangle_idx: i as u32,
+            };
+            res.push(Arc::new(triangle));
+        }
+        res
     }
 }
 

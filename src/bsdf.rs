@@ -159,11 +159,22 @@ impl BsdfTrait for Metal {
 #[derive(Debug, Copy, Clone)]
 pub struct Dielectric {
     pub refraction_index: Float,
+    /// If present, rays inside the medium get absorbed depending on how long they traveled
+    pub absorption: Option<Spectrum>,
 }
 
 impl Dielectric {
     pub fn new(refraction_index: Float) -> Self {
-        Self { refraction_index }
+        Self {
+            refraction_index,
+            absorption: None,
+        }
+    }
+    pub fn new_with_absorption(refraction_index: Float, color: Spectrum) -> Self {
+        Self {
+            refraction_index,
+            absorption: Some(color),
+        }
     }
 }
 
@@ -195,8 +206,16 @@ impl BsdfTrait for Dielectric {
         ScatterType::Specular(Some(ray))
     }
 
-    fn eval(&self, _isect: &Intersection, _w_in: WorldDir, _w_out: WorldDir) -> Spectrum {
-        Spectrum::from_rgb(1., 1., 1.)
+    fn eval(&self, isect: &Intersection, _w_in: WorldDir, _w_out: WorldDir) -> Spectrum {
+        if !isect.front_face
+            && let Some(attenuation) = self.absorption
+        {
+            let dist = (isect.point - isect.ray.o).norm() as WaveLenCnt;
+            let res = attenuation.0.map(|w| (-dist * w).exp());
+            Spectrum::from_underlying(res)
+        } else {
+            Spectrum::white()
+        }
     }
 }
 

@@ -94,6 +94,7 @@ enum Scenes {
     Quads,
     SimpleLight,
     CornellBox,
+    CornellBunny,
     CornellSmoke,
     NextWeek,
     EnvMap,
@@ -364,7 +365,7 @@ fn simple_light() -> RenderJob {
     RenderJob::new(scene, camera, RenderOpts::new(100))
 }
 
-fn cornell_box() -> RenderJob {
+fn cornell_box_scene() -> Scene {
     let mut scene = Scene::default();
 
     let red = Bsdf::Lambertian(Lambertian::new_with_color(
@@ -439,6 +440,11 @@ fn cornell_box() -> RenderJob {
     let box2 = Translate::new(WorldVec(Vec3::new(130., 0., 65.)), box2, &[]);
     scene.add(box2);
     scene.env_map = Arc::new(EnvMap::uniform(Spectrum::black(), scene.texture_store()));
+    scene
+}
+
+fn cornell_box() -> RenderJob {
+    let mut scene = cornell_box_scene();
     scene.finish();
 
     let mut opts = CameraOpts::ratio(600, 1.);
@@ -448,6 +454,29 @@ fn cornell_box() -> RenderJob {
     opts.look_at = Pos::new(278., 278., 0.);
     let camera = Camera::new(opts);
     RenderJob::new(scene, camera, RenderOpts::new(1000))
+}
+
+fn cornell_box_bunny() -> Res<RenderJob> {
+    let mut opts = CameraOpts::ratio(600, 1.);
+    // let mut opts = CameraOpts::ratio(1920, 16. / 9.);
+    opts.vfov = 40.;
+    opts.look_from = Pos::new(278., 278., -800.);
+    opts.look_at = Pos::new(278., 278., 0.);
+    let camera = Camera::new(opts);
+    let mut scene = cornell_box_scene();
+    let meshes = load_obj(
+        Path::new("images/stanford-bunny.obj"),
+        scene.texture_store(),
+    )?;
+    assert_eq!(meshes.len(), 1);
+    let triangles = meshes[0].triangles(0);
+    scene.meshes = meshes;
+    let t = camera.opts.look_from + (camera.opts.look_at - camera.opts.look_from).normalize() * 2.;
+    let i = Instance::new(triangles, &scene.meshes);
+    let t = Translate::new(WorldVec(t.coords), Arc::new(i), &scene.meshes);
+    scene.add(t);
+    scene.finish();
+    Ok(RenderJob::new(scene, camera, RenderOpts::new(1000)))
 }
 
 fn cornell_smoke() -> RenderJob {
@@ -605,6 +634,14 @@ fn final_scene(
         Pos::new(260., 150., 45.),
         50.,
         Bsdf::Dielectric(Dielectric::new(1.5)),
+    ));
+    scene.add(Sphere::new(
+        Pos::new(300., 400., 200.),
+        42.,
+        Bsdf::Dielectric(Dielectric::new_with_absorption(
+            1.5,
+            Spectrum::from_rgb(0.07, 0.03, 0.01),
+        )),
     ));
     scene.add(Sphere::new(
         Pos::new(0., 150., 145.),
@@ -942,6 +979,7 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
         Scenes::Quads => quads(),
         Scenes::SimpleLight => simple_light(),
         Scenes::CornellBox => cornell_box(),
+        Scenes::CornellBunny => cornell_box_bunny()?,
         Scenes::CornellSmoke => cornell_smoke(),
         Scenes::NextWeek => final_scene(
             800,
@@ -949,6 +987,7 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
                 spp: 2_000,
                 max_depth: 30,
                 min_rr_depth: 1,
+                min_rr_prob: 0.01,
                 num_threads: None,
                 interactive: false,
                 debug_info: DebugInfo::default(),
@@ -966,6 +1005,7 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
                 spp: 200,
                 max_depth: 30,
                 min_rr_depth: 1,
+                min_rr_prob: 0.01,
                 num_threads: None,
                 interactive: false,
                 debug_info: DebugInfo::default(),

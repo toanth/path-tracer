@@ -13,6 +13,7 @@ use rand::RngExt;
 pub struct Renderer<'a> {
     scene: &'a Scene,
     min_rr_depth: usize,
+    min_rr_prob: Float,
     max_depth: usize,
     debug_info: DebugInfo,
 }
@@ -24,6 +25,7 @@ impl<'a> Renderer<'a> {
         Self {
             scene,
             min_rr_depth,
+            min_rr_prob: opts.min_rr_prob,
             max_depth,
             debug_info: opts.debug_info,
         }
@@ -71,7 +73,7 @@ impl<'a> Renderer<'a> {
             }
             if depth >= self.min_rr_depth {
                 // TODO: Different clamp bounds?
-                let rr_p = (beta.0.max() as Float).clamp(0.01, 1.);
+                let rr_p = (beta.0.max() as Float).clamp(self.min_rr_prob, 1.);
                 if ctxt.rng.random_bool(rr_p as f64) {
                     beta *= 1. / rr_p;
                 } else {

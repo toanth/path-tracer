@@ -186,9 +186,18 @@ impl Texture for ImageTexture {
     fn value(&self, mut uv: Uv, _point: &Pos) -> Spectrum {
         uv.x = uv.x.clamp(0.0, 1.0);
         uv.y = 1. - uv.y.clamp(0.0, 1.0);
-        let i = (uv.x * (self.image.width() - 1) as Float) as usize;
-        let j = (uv.y * (self.image.height() - 1) as Float) as usize;
-        let res = self.image.get_pixel(i, j);
+        let i = uv.x * (self.image.width() - 1) as Float;
+        let j = uv.y * (self.image.height() - 1) as Float;
+        // bilinear interpolation should be good enough for now
+        let alpha = i - i.floor();
+        let beta = j - j.floor();
+        let c00 = self.image.get_pixel(i.floor() as usize, j.floor() as usize);
+        let c10 = self.image.get_pixel(i.ceil() as usize, j.floor() as usize);
+        let c01 = self.image.get_pixel(i.floor() as usize, j.ceil() as usize);
+        let c11 = self.image.get_pixel(i.ceil() as usize, j.ceil() as usize);
+        let c0 = c10 * alpha + c00 * (1. - alpha);
+        let c1 = c11 * alpha + c01 * (1. - alpha);
+        let res = c1 * beta + c0 * (1. - beta);
         res
     }
 }

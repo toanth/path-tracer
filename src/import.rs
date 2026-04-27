@@ -7,9 +7,7 @@ use crate::object::ObjList;
 use crate::scene::Scene;
 use crate::spectrum::{Spectrum, WaveLenCnt};
 use crate::sphere::Sphere;
-use crate::texture::{
-    ImageTexture, MulTexture, NormalTexture, RgbImageTexture, SolidColor, Texture, TextureStore,
-};
+use crate::texture::{BumpMapTexture, ImageTexture, MulTexture, SolidColor, Texture, TextureStore};
 use crate::triangle::TriangleMesh;
 use anyhow::anyhow;
 use itertools::Itertools;
@@ -95,7 +93,7 @@ fn handle_materials(
     path: &Path,
     mat: &mut Material,
     store: &mut TextureStore,
-) -> Res<(Bsdf, Option<NormalTexture>)> {
+) -> Res<(Bsdf, Option<Arc<BumpMapTexture>>)> {
     let rel_path = |p: &str| path.parent().unwrap_or(path).join(Path::new(p));
 
     let mut texture = |tex: &Option<String>, mul: Option<[WaveLenCnt; 3]>| -> Res<Texture> {
@@ -103,7 +101,11 @@ fn handle_materials(
             let path = rel_path(texture);
             let texture = ImageTexture::new(path, store)?;
             if let Some(mul) = mul {
-                MulTexture::new(texture, Spectrum::from_rgb_arr(mul), store)
+                if mul == [0.; 3] {
+                    SolidColor::new(Spectrum::black(), store)
+                } else {
+                    MulTexture::new(texture, Spectrum::from_rgb_arr(mul), store)
+                }
             } else {
                 texture
             }
@@ -112,6 +114,7 @@ fn handle_materials(
             SolidColor::new(Spectrum::from_rgb_arr(ambient), store)
         })
     };
+    // let ambient = texture(&mat.ambient_texture, mat.diffuse)?; // TODO: Remove
     let ambient = texture(&mat.ambient_texture, mat.ambient)?;
     let specular = texture(&mat.specular_texture, mat.specular)?;
     let diffuse = texture(&mat.diffuse_texture, mat.diffuse)?;
@@ -126,7 +129,7 @@ fn handle_materials(
         .remove("map_emissive")
         .or(mat.unknown_param.remove("map_Ke"));
     let emissive = texture(&emissive_texture, emissive)?;
-    let shininess = mat.shininess.unwrap_or(1.) as Float;
+    let shininess = mat.shininess.unwrap_or(60.) as Float;
     let phong = Phong {
         ambient,
         specular,
@@ -134,23 +137,22 @@ fn handle_materials(
         emissive,
         shininess,
     };
-    let normal_texture = mat
+    let bump_texture = mat
         .normal_texture
         .clone()
-        .or(mat.unknown_param.remove("map_Disp"));
-    let normal_texture = if let Some(normals) = normal_texture {
-        eprintln!("Using normal texture for {}", mat.name);
-        Some(RgbImageTexture::new_normal_texture(
-            rel_path(&normals),
-            store,
-        )?)
+        .or(mat.unknown_param.remove("map_Disp"))
+        .or(mat.unknown_param.remove("disp"));
+    let bump_texture = if let Some(normals) = bump_texture {
+        eprintln!("Using bump texture for {}", mat.name);
+        // as bump mapping
+        Some(BumpMapTexture::new(rel_path(&normals), store)?)
     } else {
         None
     };
     for (k, v) in &mat.unknown_param {
         eprintln!("Unknown key '{k}' with value '{v}'");
     }
-    Ok((Bsdf::Phong(phong), normal_texture))
+    Ok((Bsdf::Phong(phong), bump_texture))
 }
 
 fn parse_rgb(rgb: &str, name: &str) -> Res<[WaveLenCnt; 3]> {

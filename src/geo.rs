@@ -430,6 +430,13 @@ pub fn compare_mid(a: &AABB, b: &AABB, axis: Axis) -> Ordering {
 pub struct ONB(Matrix3<Float>);
 
 impl ONB {
+    pub fn new_from_basis_vecs(normal: Normal, tangent: Vec3, bitangent: Vec3) -> Self {
+        normal.dbg_assert_normalized();
+        let res = Matrix3::from_columns(&[tangent, bitangent, normal.vec()]);
+        debug_assert!(res.is_orthogonal(1e-4));
+        ONB(res)
+    }
+
     pub fn new(normal: Normal) -> Self {
         normal.dbg_assert_normalized();
         let a = if normal.x.abs() > 0.9 {
@@ -443,8 +450,13 @@ impl ONB {
         Self(m)
     }
 
+    // because this matrix is its own transposed inverse, we don't need to distinguish between directions and normals
     pub fn transform(&self, v: Vec3) -> Vec3 {
         self.0 * v
+    }
+
+    pub fn transform_inverse(&self, v: Vec3) -> Vec3 {
+        self.0.tr_mul(&v)
     }
 
     pub fn u(&self) -> Vec3 {

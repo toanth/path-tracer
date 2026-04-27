@@ -1,30 +1,34 @@
 use crate::common::Res;
-use crate::spectrum::{RGBCol, RGBColImpl, Spectrum, WaveLenCnt};
+use crate::spectrum::{Spectrum, WaveLenCnt};
 use anyhow::anyhow;
 use image::ImageReader;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
 pub struct Image {
     image: image::RgbImage,
 }
 
+pub fn load_image(filename: &Path) -> Res<image::DynamicImage> {
+    eprintln!("Loading {filename:?}...");
+    let reader = ImageReader::open(filename)
+        .map_err(|e| anyhow!("Couldn't load image '{}': {e}", filename.display()))?;
+    let mut res = reader.decode();
+    if res.is_err() {
+        eprintln!(
+            "Warning: Could not decode image '{}', trying to guess the encoding...",
+            filename.display()
+        );
+        res = ImageReader::open(&filename)?
+            .with_guessed_format()?
+            .decode();
+    }
+    Ok(res?)
+}
+
 impl Image {
     pub fn load(filename: PathBuf) -> Res<Self> {
-        eprintln!("Loading {filename:?}...");
-        let reader = ImageReader::open(&filename)
-            .map_err(|e| anyhow!("Couldn't load image '{}': {e}", filename.display()))?;
-        let mut res = reader.decode();
-        if res.is_err() {
-            eprintln!(
-                "Warning: Could not decode image '{}', trying to guess the encoding...",
-                filename.display()
-            );
-            res = ImageReader::open(&filename)?
-                .with_guessed_format()?
-                .decode();
-        }
-        let image = res?.into_rgb8();
+        let image = load_image(&filename)?.into_rgb8();
         eprintln!("Successfully loaded {filename:?}");
         Ok(Self { image })
     }
@@ -37,16 +41,6 @@ impl Image {
             pixel[1] as WaveLenCnt * scale,
             pixel[2] as WaveLenCnt * scale,
         )
-    }
-
-    pub fn get_pixel_rgb(&self, x: usize, y: usize) -> RGBCol {
-        let pixel = self.image.get_pixel(x as u32, y as u32);
-        let scale = 1. / 255.;
-        RGBCol(RGBColImpl::new(
-            pixel[0] as WaveLenCnt * scale,
-            pixel[1] as WaveLenCnt * scale,
-            pixel[2] as WaveLenCnt * scale,
-        ))
     }
 
     pub fn width(&self) -> usize {

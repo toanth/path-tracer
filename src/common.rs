@@ -40,6 +40,13 @@ pub fn difference_of_products(a: Float, b: Float, c: Float, d: Float) -> Float {
     res + error
 }
 
+pub fn difference_of_products_vec3(a: Float, b: Vec3, c: Float, d: Vec3) -> Vec3 {
+    let cd = c * d;
+    let res = a * b - cd;
+    let error = -c * d + cd;
+    res + error
+}
+
 pub type Vec2 = nalgebra::Vector2<Float>;
 pub type Vec3 = nalgebra::Vector3<Float>;
 

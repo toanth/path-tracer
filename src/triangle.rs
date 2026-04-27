@@ -1,11 +1,11 @@
 use crate::bsdf::Bsdf;
-use crate::common::{Float, Interval, Vec3, difference_of_products};
+use crate::common::{Float, Interval, Vec3, difference_of_products, difference_of_products_vec3};
 use crate::geo::{AABB, INF_RAY, IsectCtxt, Normal, ONB, Pos, Uv, WorldDir};
 use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::rand::random_triangle;
 use crate::ray::Ray;
-use crate::texture::NormalTexture;
+use crate::texture::BumpMapTexture;
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -18,7 +18,7 @@ pub struct TriangleMesh {
     pub uvs: Vec<Uv>,
     pub reverse_orientation: bool,
     pub bsdf: Bsdf,
-    pub normal_map: Option<NormalTexture>,
+    pub bump_map: Option<Arc<BumpMapTexture>>,
 }
 
 impl TriangleMesh {
@@ -30,7 +30,7 @@ impl TriangleMesh {
         uv_indices: Vec<u32>,
         uvs: Vec<Uv>,
         bsdf: Bsdf,
-        normal_map: Option<NormalTexture>,
+        bump_map: Option<Arc<BumpMapTexture>>,
     ) -> Self {
         assert!(v_indices.len().is_multiple_of(3));
         assert!(n_indices.len().is_multiple_of(3));
@@ -52,7 +52,7 @@ impl TriangleMesh {
             uvs,
             reverse_orientation: false,
             bsdf,
-            normal_map,
+            bump_map,
         }
     }
 
@@ -133,6 +133,26 @@ impl Triangle {
         let v = self.vertices(mesh);
         (v[1] - v[0]).cross(&(v[2] - v[0])).norm() * 0.5
     }
+
+    fn calc_dpdu_dpdv(p: &[Pos; 3], uv: &[Uv; 3]) -> (Vec3, Vec3) {
+        let duv02 = uv[0] - uv[2];
+        let duv12 = uv[1] - uv[2];
+        let dp02 = p[0] - p[2];
+        let dp12 = p[1] - p[2];
+        let determinant = difference_of_products(duv02[0], duv12[1], duv02[1], duv12[0]);
+        let degenerate_uv = determinant.abs() < 1e-9;
+        if !degenerate_uv {
+            let inv_det = 1. / determinant;
+            let dpdu = difference_of_products_vec3(duv12[1], dp02, duv02[1], dp12) * inv_det;
+            let dpdv = difference_of_products_vec3(duv02[0], dp12, duv12[0], dp02) * inv_det;
+            if dpdu.cross(&dpdv).norm_squared() > 0. {
+                return (dpdu, dpdv);
+            }
+        }
+        let ng = (p[2] - p[0]).cross(&(p[1] - p[0]));
+        let onb = ONB::new(Normal::from_vec(ng));
+        (onb.u(), onb.v())
+    }
 }
 
 impl Object for Triangle {
@@ -142,6 +162,7 @@ impl Object for Triangle {
         AABB::new(v[0], v[1]).grow_to(v[2]).expand(1e-4)
     }
 
+    // see <https://pbr-book.org/4ed/Shapes/Triangle_Meshes>
     fn intersect<'a>(
         &'a self,
         ray: &Ray,
@@ -149,29 +170,37 @@ impl Object for Triangle {
         ctxt: &mut IsectCtxt<'a>,
     ) -> Option<Intersection<'a>> {
         let mesh = self.mesh(ctxt);
-        let v = self.vertices(mesh);
-        let uv = self.uv(mesh);
-        let isect = triangle_intersect(ray, valid_t, &v)?;
+        let p = self.vertices(mesh);
+        let uv_vals = self.uv(mesh);
+        let isect = triangle_intersect(ray, valid_t, &p)?;
         let b = isect.b;
-        let point = Pos::from(b[0] * v[0].coords + b[1] * v[1].coords + b[2] * v[2].coords);
-        let uv = b[0] * uv[0] + b[1] * uv[1] + b[2] * uv[2];
-        let normal = Normal::from_vec((v[1] - v[0]).cross(&(v[2] - v[0])));
+        let point = Pos::from(b[0] * p[0].coords + b[1] * p[1].coords + b[2] * p[2].coords);
+        let uv = b[0] * uv_vals[0] + b[1] * uv_vals[1] + b[2] * uv_vals[2];
+        let geo_normal = Normal::from_vec((p[1] - p[0]).cross(&(p[2] - p[0])));
         let mut shading_normal = if mesh.normals.is_empty() {
-            normal
+            geo_normal
         } else {
             let normals = self.normals(mesh);
             Normal::from_vec(
                 b[0] * normals[0].vec() + b[1] * normals[1].vec() + b[2] * normals[2].vec(),
             )
         };
-        if let Some(normal_map) = &mesh.normal_map {
-            let additional = normal_map.value(uv, &point);
-            shading_normal =
-                Normal::unchecked(ONB::new(shading_normal).transform(additional.vec()));
+        if let Some(bump_map) = &mesh.bump_map {
+            let (dpdu, dpdv) = Self::calc_dpdu_dpdv(&p, &uv_vals);
+            let shift = 0.0005;
+            let shift_uv = uv + Uv::new(shift, 0.);
+            let tex_bump_u = bump_map.bump_value(shift_uv);
+            let shift_uv = uv + Uv::new(0., shift);
+            let tex_bump_v = bump_map.bump_value(shift_uv);
+            let tex_bump = bump_map.bump_value(uv);
+            let dpdu = dpdu + (tex_bump_u - tex_bump) / shift * shading_normal.vec();
+            let dpdv = dpdv + (tex_bump_v - tex_bump) / shift * shading_normal.vec();
+            shading_normal = Normal::from_vec(dpdu.cross(&dpdv));
         }
+        // debug_assert!(shading_normal.dot(&geo_normal) >= 0.);
         let bsdf = &mesh.bsdf;
         Some(
-            Intersection::new(ray.clone(), isect.t, point, normal, uv, bsdf)
+            Intersection::new(ray.clone(), isect.t, point, geo_normal, uv, bsdf)
                 .set_shading_normal(shading_normal),
         )
     }

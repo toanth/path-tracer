@@ -36,7 +36,7 @@ use crate::export::write_ppm;
 use crate::film::Film;
 use crate::geo::{Normal, Pos, WorldDir, WorldVec};
 use crate::gui::gui;
-use crate::import::load_obj;
+use crate::import::{import_scene_from_obj, load_obj};
 use crate::instance::Instance;
 use crate::medium::ConvexConstantMedium;
 use crate::object::{EnvMap, ObjList, Object, Rotate, Translate};
@@ -102,6 +102,7 @@ enum Scenes {
     CornellSphere,
     Triangle,
     BlenderMonkey,
+    Sponza,
     Default,
 }
 
@@ -968,6 +969,18 @@ fn blender_monkey() -> Res<RenderJob> {
     Ok(RenderJob::new(scene, camera, opts))
 }
 
+fn sponza() -> Res<RenderJob> {
+    let file = Path::new("images/Sponza/sponza.obj");
+    let mut job = import_scene_from_obj(file)?;
+    let mut camera_opts = CameraOpts::default();
+    camera_opts.look_from = Pos::new(1220., 50., -50.);
+    camera_opts.look_at = Pos::new(0., 50., -50.);
+    let camera = Camera::new(camera_opts);
+    job.camera = camera;
+    job.render_opts.spp = 5_000;
+    Ok(job)
+}
+
 fn select_scene(scene: Scenes) -> Res<RenderJob> {
     let mut rng = RandEngine::seed_from_u64(!1);
     Ok(match scene {
@@ -999,6 +1012,7 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
         Scenes::CornellSphere => cornell_sphere(),
         Scenes::Triangle => triangle(),
         Scenes::BlenderMonkey => blender_monkey()?,
+        Scenes::Sponza => sponza()?,
         Scenes::Default => final_scene(
             400,
             RenderOpts {

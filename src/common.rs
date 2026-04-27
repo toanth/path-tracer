@@ -51,8 +51,6 @@ pub struct Degree(pub Float);
 pub type Interval = RangeInclusive<Float>;
 
 pub trait IntervalTrait {
-    fn clamp(&self, x: Float) -> Float;
-
     fn pad_to_min(self, min: Float) -> Self;
 
     fn expand(self, delta: Float) -> Self;
@@ -75,10 +73,6 @@ pub trait IntervalTrait {
 }
 
 impl IntervalTrait for Interval {
-    fn clamp(&self, x: Float) -> Float {
-        x.clamp(self.start, self.last)
-    }
-
     fn pad_to_min(mut self, min: Float) -> Self {
         if self.size() < min {
             self = self.expand(min);

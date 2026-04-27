@@ -2,16 +2,16 @@ use crate::common::Res;
 use crate::spectrum::{Spectrum, WaveLenCnt};
 use anyhow::anyhow;
 use image::ImageReader;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Debug)]
 pub struct Image {
     image: image::RgbImage,
-    filename: PathBuf,
 }
 
 impl Image {
     pub fn load(filename: PathBuf) -> Res<Self> {
+        eprintln!("Loading {filename:?}...");
         let reader = ImageReader::open(&filename)
             .map_err(|e| anyhow!("Couldn't load image '{}': {e}", filename.display()))?;
         let mut res = reader.decode();
@@ -25,12 +25,8 @@ impl Image {
                 .decode();
         }
         let image = res?.into_rgb8();
-        Ok(Self { image, filename })
-    }
-
-    pub fn store(&self, path: &Path) -> Res<()> {
-        self.image.save(path)?;
-        Ok(())
+        eprintln!("Successfully loaded {filename:?}");
+        Ok(Self { image })
     }
 
     pub fn get_pixel(&self, x: usize, y: usize) -> Spectrum {

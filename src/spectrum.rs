@@ -31,7 +31,7 @@ const NUM_SAMPLES: usize = 3;
 pub type Spectrum = SpectrumWith<NUM_SAMPLES>;
 
 // TODO: Support spectral rendering?
-#[derive(Debug, Copy, Clone, Add, AddAssign)]
+#[derive(Debug, Copy, Clone, PartialEq, Add, AddAssign)]
 pub struct SpectrumWith<const SAMPLES: usize>(pub SpectrumImpl<SAMPLES>);
 
 impl<const N: usize> Hash for SpectrumWith<N> {

@@ -24,6 +24,7 @@ enum TextureDescription {
     SolidColor(Spectrum),
     Checker(Arc<dyn Texture>, Arc<dyn Texture>, Float),
     Image(PathBuf),
+    TextureMul(Arc<dyn Texture>, Spectrum),
 }
 
 impl Hash for TextureDescription {
@@ -37,6 +38,10 @@ impl Hash for TextureDescription {
             }
             TextureDescription::Image(path) => {
                 path.hash(state);
+            }
+            TextureDescription::TextureMul(nested, spectrum) => {
+                Arc::as_ptr(nested).hash(state);
+                spectrum.hash(state);
             }
         }
     }
@@ -68,6 +73,12 @@ impl PartialEq for TextureDescription {
                 };
                 path == path2
             }
+            TextureDescription::TextureMul(nested, mul) => {
+                let TextureDescription::TextureMul(nested2, mul2) = other else {
+                    unreachable!()
+                };
+                addr_eq(Arc::as_ptr(nested), Arc::as_ptr(nested2)) && mul == mul2
+            }
         }
     }
 }
@@ -86,6 +97,7 @@ impl TextureDescription {
             TextureDescription::Image(path) => Arc::new(ImageTexture {
                 image: Image::load(path)?,
             }),
+            TextureDescription::TextureMul(nested, mul) => Arc::new(MulTexture { nested, mul }),
         })
     }
 }
@@ -199,6 +211,30 @@ impl Texture for ImageTexture {
         let c1 = c11 * alpha + c01 * (1. - alpha);
         let res = c1 * beta + c0 * (1. - beta);
         res
+    }
+}
+
+#[derive(Debug)]
+pub struct MulTexture {
+    nested: Arc<dyn Texture>,
+    mul: Spectrum,
+}
+
+impl MulTexture {
+    pub fn new(
+        nested: Arc<dyn Texture>,
+        mul: Spectrum,
+        store: &mut TextureStore,
+    ) -> Arc<dyn Texture> {
+        store
+            .get(TextureDescription::TextureMul(nested, mul))
+            .unwrap()
+    }
+}
+
+impl Texture for MulTexture {
+    fn value(&self, uv: Uv, point: &Pos) -> Spectrum {
+        self.nested.value(uv, point) * self.mul
     }
 }
 

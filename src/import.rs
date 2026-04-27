@@ -7,12 +7,15 @@ use crate::object::ObjList;
 use crate::scene::Scene;
 use crate::spectrum::{Spectrum, WaveLenCnt};
 use crate::sphere::Sphere;
-use crate::texture::{ImageTexture, MulTexture, SolidColor, Texture, TextureStore};
+use crate::texture::{
+    ImageTexture, MulTexture, NormalTexture, RgbImageTexture, SolidColor, Texture, TextureStore,
+};
 use crate::triangle::TriangleMesh;
 use anyhow::anyhow;
 use itertools::Itertools;
 use std::mem;
 use std::path::Path;
+use std::str::FromStr;
 use std::sync::Arc;
 use tobj::{LoadOptions, Material};
 
@@ -24,9 +27,9 @@ pub fn load_obj(path: &Path, store: &mut TextureStore) -> Res<Vec<TriangleMesh>>
     let (models, mat) = tobj::load_obj(path, &opts)
         .map_err(|e| anyhow!("Failed loading textures from '{path:?}': {e}"))?;
     let mat = mat?
-        .iter()
+        .iter_mut()
         .map(|m| handle_materials(path, m, store))
-        .collect::<Res<Vec<Bsdf>>>()?;
+        .collect::<Res<Vec<_>>>()?;
     let mut res = vec![];
     for mut m in models {
         let mesh = &mut m.mesh;
@@ -55,20 +58,22 @@ pub fn load_obj(path: &Path, store: &mut TextureStore) -> Res<Vec<TriangleMesh>>
             .collect_vec();
         let max_idx = indices.iter().max().copied().unwrap() as usize;
         assert!(vertices.len() > max_idx);
-        let bsdf = if let Some(m) = mesh.material_id {
+        let (bsdf, normal_tex) = if let Some(m) = mesh.material_id {
             mat[m].clone()
         } else {
             eprintln!(
                 "Warning: Missing texture for '{}' in file '{path:?}'",
                 m.name
             );
-            Bsdf::Phong(Phong::new_with_color(
+            let bsdf = Bsdf::Phong(Phong::new_with_color(
                 Spectrum::from_rgb(0.1, 0.5, 0.2),
                 Spectrum::from_rgb(0.2, 1., 1.),
                 Spectrum::from_rgb(0., 0., 1.),
+                Spectrum::from_rgb(0., 0., 0.),
                 0.5,
                 store,
-            ))
+            ));
+            (bsdf, None)
         };
 
         let mesh = TriangleMesh::new(
@@ -79,49 +84,86 @@ pub fn load_obj(path: &Path, store: &mut TextureStore) -> Res<Vec<TriangleMesh>>
             uv_indices,
             uvs,
             bsdf,
+            normal_tex,
         );
         res.push(mesh);
     }
     Ok(res)
 }
 
-fn handle_materials(path: &Path, mat: &Material, store: &mut TextureStore) -> Res<Bsdf> {
-    fn texture(
-        path: &Path,
-        tex: &Option<String>,
-        mul: Option<[WaveLenCnt; 3]>,
-        store: &mut TextureStore,
-    ) -> Res<Arc<dyn Texture>> {
-        Ok(if let Some(ambient_texture) = tex {
-            let path = path
-                .parent()
-                .unwrap_or(path)
-                .join(Path::new(ambient_texture));
-            let texture = ImageTexture::new(path, store)?;
-            if let Some(mul) = mul {
-                MulTexture::new(texture, Spectrum::from_rgb_arr(mul), store)
+fn handle_materials(
+    path: &Path,
+    mat: &mut Material,
+    store: &mut TextureStore,
+) -> Res<(Bsdf, Option<Arc<dyn NormalTexture>>)> {
+    let rel_path = |p: &str| path.parent().unwrap_or(path).join(Path::new(p));
+
+    let mut texture =
+        |tex: &Option<String>, mul: Option<[WaveLenCnt; 3]>| -> Res<Arc<dyn Texture>> {
+            Ok(if let Some(texture) = tex {
+                let path = rel_path(texture);
+                let texture = ImageTexture::new(path, store)?;
+                if let Some(mul) = mul {
+                    MulTexture::new(texture, Spectrum::from_rgb_arr(mul), store)
+                } else {
+                    texture
+                }
             } else {
-                texture
-            }
-        } else {
-            let ambient = mul.unwrap_or([0.; 3]);
-            SolidColor::new(Spectrum::from_rgb_arr(ambient), store)
-        })
-    }
-    let ambient = texture(path, &mat.ambient_texture, mat.ambient, store)?;
-    let specular = texture(path, &mat.specular_texture, mat.specular, store)?;
-    let diffuse = texture(path, &mat.diffuse_texture, mat.diffuse, store)?;
+                let ambient = mul.unwrap_or([0.; 3]);
+                SolidColor::new(Spectrum::from_rgb_arr(ambient), store)
+            })
+        };
+    let ambient = texture(&mat.ambient_texture, mat.ambient)?;
+    let specular = texture(&mat.specular_texture, mat.specular)?;
+    let diffuse = texture(&mat.diffuse_texture, mat.diffuse)?;
+    let emissive = mat
+        .unknown_param
+        .remove("emissive")
+        .or(mat.unknown_param.remove("Ke"))
+        .map(|s| parse_rgb(&s, "emissive component"))
+        .transpose()?;
+    let emissive_texture = mat
+        .unknown_param
+        .remove("map_emissive")
+        .or(mat.unknown_param.remove("map_Ke"));
+    let emissive = texture(&emissive_texture, emissive)?;
     let shininess = mat.shininess.unwrap_or(1.) as Float;
     let phong = Phong {
         ambient,
         specular,
         diffuse,
+        emissive,
         shininess,
+    };
+    let normal_texture = mat
+        .normal_texture
+        .clone()
+        .or(mat.unknown_param.remove("map_Disp"));
+    let normal_texture = if let Some(normals) = normal_texture {
+        eprintln!("Using normal texture for {}", mat.name);
+        Some(RgbImageTexture::new_normal_texture(
+            rel_path(&normals),
+            store,
+        )?)
+    } else {
+        None
     };
     for (k, v) in &mat.unknown_param {
         eprintln!("Unknown key '{k}' with value '{v}'");
     }
-    Ok(Bsdf::Phong(phong))
+    Ok((Bsdf::Phong(phong), normal_texture))
+}
+
+fn parse_rgb(rgb: &str, name: &str) -> Res<[WaveLenCnt; 3]> {
+    let arr: [WaveLenCnt; 3] = rgb
+        .split_ascii_whitespace()
+        .take(3)
+        .map(WaveLenCnt::from_str)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| anyhow!("Couldn't parse {name}: '{rgb}' is not an rgb value: {e}"))?
+        .try_into()
+        .unwrap();
+    Ok(arr)
 }
 
 pub fn import_scene_from_obj(file: &Path) -> Res<RenderJob> {

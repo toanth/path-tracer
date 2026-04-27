@@ -137,6 +137,10 @@ impl Normal {
         Normal(Unit::new_normalize(vec))
     }
 
+    pub fn unchecked(vec: Vec3) -> Self {
+        Normal(Unit::new_unchecked(vec))
+    }
+
     pub fn face_forward(self, vec: &Vec3) -> Self {
         if self.dot(vec) < 0. { -self } else { self }
     }

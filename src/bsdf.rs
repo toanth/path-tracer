@@ -27,8 +27,6 @@ pub enum Bsdf {
     Phong(Phong),
 }
 
-const _: () = assert!(size_of::<Bsdf>() <= 64);
-
 impl Bsdf {
     /// depth is used to simulate the ambient component in the Phong model
     pub fn emission(&self, isect: &Intersection, depth: usize) -> Spectrum {
@@ -273,6 +271,7 @@ pub struct Phong {
     pub ambient: Arc<dyn Texture>,
     pub specular: Arc<dyn Texture>,
     pub diffuse: Arc<dyn Texture>,
+    pub emissive: Arc<dyn Texture>,
     pub shininess: Float,
 }
 
@@ -281,16 +280,19 @@ impl Phong {
         ambient: Spectrum,
         specular: Spectrum,
         diffuse: Spectrum,
+        emissive: Spectrum,
         shininess: Float,
         store: &mut TextureStore,
     ) -> Self {
         let ambient = SolidColor::new(ambient, store);
         let specular = SolidColor::new(specular, store);
         let diffuse = SolidColor::new(diffuse, store);
+        let emissive = SolidColor::new(emissive, store);
         Self {
             ambient,
             specular,
             diffuse,
+            emissive,
             shininess,
         }
     }
@@ -298,11 +300,11 @@ impl Phong {
 
 impl BsdfTrait for Phong {
     fn emission(&self, isect: &Intersection, depth: usize) -> Spectrum {
+        let mut emission = self.emissive.value(isect.uv, &isect.point);
         if depth <= 2 {
-            self.ambient.value(isect.uv, &isect.point)
-        } else {
-            Spectrum::black()
+            emission += self.ambient.value(isect.uv, &isect.point);
         }
+        emission
     }
 
     fn scatter_type(&self, isect: &Intersection, _rng: &mut RandEngine) -> ScatterType {

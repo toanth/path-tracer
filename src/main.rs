@@ -936,6 +936,7 @@ fn triangle() -> RenderJob {
         indices.clone(),
         uvs,
         bsdf,
+        None,
     );
     let meshes = vec![mesh];
     let triangle = Triangle {
@@ -973,8 +974,8 @@ fn sponza() -> Res<RenderJob> {
     let file = Path::new("images/Sponza/sponza.obj");
     let mut job = import_scene_from_obj(file)?;
     let mut camera_opts = CameraOpts::default();
-    camera_opts.look_from = Pos::new(1220., 50., -50.);
-    camera_opts.look_at = Pos::new(0., 50., -50.);
+    camera_opts.look_from = Pos::new(800., 128., -50.);
+    camera_opts.look_at = Pos::new(0., 128., -50.);
     let camera = Camera::new(camera_opts);
     job.camera = camera;
     job.render_opts.spp = 5_000;

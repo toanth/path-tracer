@@ -1,10 +1,11 @@
 use crate::bsdf::Bsdf;
 use crate::common::{Float, Interval, Vec3, difference_of_products};
-use crate::geo::{AABB, INF_RAY, IsectCtxt, Normal, Pos, Uv, WorldDir};
+use crate::geo::{AABB, INF_RAY, IsectCtxt, Normal, ONB, Pos, Uv, WorldDir};
 use crate::intersection::Intersection;
 use crate::object::Object;
 use crate::rand::random_triangle;
 use crate::ray::Ray;
+use crate::texture::NormalTexture;
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -17,6 +18,7 @@ pub struct TriangleMesh {
     pub uvs: Vec<Uv>,
     pub reverse_orientation: bool,
     pub bsdf: Bsdf,
+    pub normal_map: Option<Arc<dyn NormalTexture>>,
 }
 
 impl TriangleMesh {
@@ -28,6 +30,7 @@ impl TriangleMesh {
         uv_indices: Vec<u32>,
         uvs: Vec<Uv>,
         bsdf: Bsdf,
+        normal_map: Option<Arc<dyn NormalTexture>>,
     ) -> Self {
         assert!(v_indices.len().is_multiple_of(3));
         assert!(n_indices.len().is_multiple_of(3));
@@ -49,6 +52,7 @@ impl TriangleMesh {
             uvs,
             reverse_orientation: false,
             bsdf,
+            normal_map,
         }
     }
 
@@ -152,7 +156,7 @@ impl Object for Triangle {
         let point = Pos::from(b[0] * v[0].coords + b[1] * v[1].coords + b[2] * v[2].coords);
         let uv = b[0] * uv[0] + b[1] * uv[1] + b[2] * uv[2];
         let normal = Normal::from_vec((v[1] - v[0]).cross(&(v[2] - v[0])));
-        let shading_normal = if mesh.normals.is_empty() {
+        let mut shading_normal = if mesh.normals.is_empty() {
             normal
         } else {
             let normals = self.normals(mesh);
@@ -160,6 +164,11 @@ impl Object for Triangle {
                 b[0] * normals[0].vec() + b[1] * normals[1].vec() + b[2] * normals[2].vec(),
             )
         };
+        if let Some(normal_map) = &mesh.normal_map {
+            let additional = normal_map.value(uv, &point);
+            shading_normal =
+                Normal::unchecked(ONB::new(shading_normal).transform(additional.vec()));
+        }
         let bsdf = &mesh.bsdf;
         Some(
             Intersection::new(ray.clone(), isect.t, point, normal, uv, bsdf)
@@ -283,6 +292,7 @@ mod tests {
             vec![],
             vec![],
             bsdf,
+            None,
         );
         let meshes = [mesh];
         let mut ctxt = IsectCtxt {

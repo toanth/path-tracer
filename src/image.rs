@@ -1,5 +1,5 @@
 use crate::common::Res;
-use crate::spectrum::{Spectrum, WaveLenCnt};
+use crate::spectrum::{RGBCol, RGBColImpl, Spectrum, WaveLenCnt};
 use anyhow::anyhow;
 use image::ImageReader;
 use std::path::PathBuf;
@@ -37,6 +37,16 @@ impl Image {
             pixel[1] as WaveLenCnt * scale,
             pixel[2] as WaveLenCnt * scale,
         )
+    }
+
+    pub fn get_pixel_rgb(&self, x: usize, y: usize) -> RGBCol {
+        let pixel = self.image.get_pixel(x as u32, y as u32);
+        let scale = 1. / 255.;
+        RGBCol(RGBColImpl::new(
+            pixel[0] as WaveLenCnt * scale,
+            pixel[1] as WaveLenCnt * scale,
+            pixel[2] as WaveLenCnt * scale,
+        ))
     }
 
     pub fn width(&self) -> usize {

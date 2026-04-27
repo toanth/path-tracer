@@ -1,9 +1,10 @@
 use crate::common::{Float, Res};
-use crate::geo::{Pos, Uv};
+use crate::geo::{Normal, Pos, Uv};
 use crate::image::Image;
 use crate::noise::Perlin;
 use crate::rand::RandEngine;
-use crate::spectrum::{RGBColImpl, Spectrum, WaveLenCnt};
+use crate::spectrum::{RGBCol, RGBColImpl, Spectrum, WaveLenCnt};
+use anyhow::bail;
 use std::cmp::Ordering::Equal;
 use std::collections::HashMap;
 use std::fmt::Debug;
@@ -24,6 +25,7 @@ enum TextureDescription {
     SolidColor(Spectrum),
     Checker(Arc<dyn Texture>, Arc<dyn Texture>, Float),
     Image(PathBuf),
+    RgbImage(PathBuf),
     TextureMul(Arc<dyn Texture>, Spectrum),
 }
 
@@ -37,6 +39,9 @@ impl Hash for TextureDescription {
                 scale.to_ne_bytes().hash(state);
             }
             TextureDescription::Image(path) => {
+                path.hash(state);
+            }
+            TextureDescription::RgbImage(path) => {
                 path.hash(state);
             }
             TextureDescription::TextureMul(nested, spectrum) => {
@@ -73,6 +78,12 @@ impl PartialEq for TextureDescription {
                 };
                 path == path2
             }
+            TextureDescription::RgbImage(path) => {
+                let TextureDescription::RgbImage(path2) = other else {
+                    unreachable!()
+                };
+                path == path2
+            }
             TextureDescription::TextureMul(nested, mul) => {
                 let TextureDescription::TextureMul(nested2, mul2) = other else {
                     unreachable!()
@@ -97,7 +108,19 @@ impl TextureDescription {
             TextureDescription::Image(path) => Arc::new(ImageTexture {
                 image: Image::load(path)?,
             }),
+            TextureDescription::RgbImage(path) => Arc::new(RgbImageTexture {
+                image: Image::load(path)?,
+            }),
             TextureDescription::TextureMul(nested, mul) => Arc::new(MulTexture { nested, mul }),
+        })
+    }
+
+    fn create_normal_texture(&self) -> Res<Arc<dyn NormalTexture>> {
+        Ok(match self.clone() {
+            TextureDescription::RgbImage(path) => Arc::new(RgbImageTexture {
+                image: Image::load(path)?,
+            }),
+            _ => bail!("The given texture is not suitable for representing normals"),
         })
     }
 }
@@ -105,6 +128,7 @@ impl TextureDescription {
 #[derive(Debug, Default)]
 pub struct TextureStore {
     textures: HashMap<TextureDescription, Arc<dyn Texture>>,
+    normal_textures: HashMap<TextureDescription, Arc<dyn NormalTexture>>,
 }
 
 impl TextureStore {
@@ -114,6 +138,18 @@ impl TextureStore {
         }
         let texture = description.create()?;
         self.textures.insert(description, texture.clone());
+        Ok(texture)
+    }
+
+    fn get_normal_texture(
+        &mut self,
+        description: TextureDescription,
+    ) -> Res<Arc<dyn NormalTexture>> {
+        if let Some(texture) = self.normal_textures.get(&description) {
+            return Ok(texture.clone());
+        }
+        let texture = description.create_normal_texture()?;
+        self.normal_textures.insert(description, texture.clone());
         Ok(texture)
     }
 
@@ -215,6 +251,57 @@ impl Texture for ImageTexture {
 }
 
 #[derive(Debug)]
+pub struct RgbImageTexture {
+    image: Image,
+}
+
+impl RgbImageTexture {
+    pub fn new_normal_texture(
+        path: PathBuf,
+        store: &mut TextureStore,
+    ) -> Res<Arc<dyn NormalTexture>> {
+        store.get_normal_texture(TextureDescription::RgbImage(path))
+    }
+
+    fn value_rgb(&self, mut uv: Uv) -> RGBCol {
+        uv.x = uv.x.clamp(0.0, 1.0);
+        uv.y = 1. - uv.y.clamp(0.0, 1.0);
+        let i = uv.x * (self.image.width() - 1) as Float;
+        let j = uv.y * (self.image.height() - 1) as Float;
+        // bilinear interpolation should be good enough for now
+        let alpha = (i - i.floor()) as WaveLenCnt;
+        let beta = (j - j.floor()) as WaveLenCnt;
+        let c00 = self
+            .image
+            .get_pixel_rgb(i.floor() as usize, j.floor() as usize)
+            .0;
+        let c10 = self
+            .image
+            .get_pixel_rgb(i.ceil() as usize, j.floor() as usize)
+            .0;
+        let c01 = self
+            .image
+            .get_pixel_rgb(i.floor() as usize, j.ceil() as usize)
+            .0;
+        let c11 = self
+            .image
+            .get_pixel_rgb(i.ceil() as usize, j.ceil() as usize)
+            .0;
+        let c0 = c10 * alpha + c00 * (1. - alpha);
+        let c1 = c11 * alpha + c01 * (1. - alpha);
+        let res = c1 * beta + c0 * (1. - beta);
+        RGBCol(res)
+    }
+}
+
+impl Texture for RgbImageTexture {
+    fn value(&self, uv: Uv, _point: &Pos) -> Spectrum {
+        let rgb = self.value_rgb(uv).data;
+        Spectrum::from_rgb_arr(rgb.0[0])
+    }
+}
+
+#[derive(Debug)]
 pub struct MulTexture {
     nested: Arc<dyn Texture>,
     mul: Spectrum,
@@ -271,5 +358,17 @@ impl Texture for SkyboxTexture {
             (point.y as WaveLenCnt + 1.) / 2.,
         );
         Spectrum::from_rgb(c[0], c[1], c[2])
+    }
+}
+
+pub trait NormalTexture: Debug + Send + Sync {
+    // TODO: Rename WorldDir to Dir
+    fn value(&self, uv: Uv, point: &Pos) -> Normal;
+}
+
+impl NormalTexture for RgbImageTexture {
+    fn value(&self, uv: Uv, _point: &Pos) -> Normal {
+        let rgb = self.value_rgb(uv);
+        Normal::normalize(rgb.x as Float, rgb.y as Float, rgb.z as Float)
     }
 }

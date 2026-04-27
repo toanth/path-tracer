@@ -1,4 +1,4 @@
-use crate::bsdf::ScatterType;
+use crate::bsdf::{BsdfTrait, ScatterType};
 use crate::camera::{DebugInfo, RenderOpts};
 use crate::common::{Float, dir_to_rgb};
 use crate::geo::IsectCtxt;
@@ -89,7 +89,7 @@ impl<'a> Renderer<'a> {
                     let Some(new_ray) = new_ray else {
                         break;
                     };
-                    beta *= isect.bsdf.eval(&isect, &ray, &new_ray);
+                    beta *= isect.bsdf.eval(&isect, ray.d, new_ray.d);
                     ray = new_ray;
                     continue;
                 }
@@ -101,7 +101,7 @@ impl<'a> Renderer<'a> {
             let scattered = isect.spawn_ray(dir);
             // let scattering_pdf = isect.bsdf.pdf(&ray, &isect, &scattered);
             let scattering_pdf = surface_pdf.value(scattered.d, ctxt);
-            let eval = isect.bsdf.eval(&isect, &ray, &scattered);
+            let eval = isect.bsdf.eval(&isect, ray.d, scattered.d);
             beta *= eval * (scattering_pdf / (pdf_value + 1e-9));
             ray = scattered;
         }

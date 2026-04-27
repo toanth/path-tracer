@@ -15,18 +15,21 @@ use std::path::PathBuf;
 use std::ptr::addr_eq;
 use std::sync::Arc;
 
-// TODO: Different traits depending on what the texture returns (Spectrum or Float)
-pub trait Texture: Debug + Send + Sync {
-    fn value(&self, uv: Uv, point: &Pos) -> Spectrum;
+pub trait GenericTexture<T>: Debug + Send + Sync {
+    fn value(&self, uv: Uv, point: &Pos) -> T;
 }
+
+pub type Texture = Arc<dyn GenericTexture<Spectrum>>;
+
+pub type NormalTexture = Arc<dyn GenericTexture<Normal>>;
 
 #[derive(Debug, Clone)]
 enum TextureDescription {
     SolidColor(Spectrum),
-    Checker(Arc<dyn Texture>, Arc<dyn Texture>, Float),
+    Checker(Texture, Texture, Float),
     Image(PathBuf),
     RgbImage(PathBuf),
-    TextureMul(Arc<dyn Texture>, Spectrum),
+    TextureMul(Texture, Spectrum),
 }
 
 impl Hash for TextureDescription {
@@ -97,7 +100,7 @@ impl PartialEq for TextureDescription {
 impl Eq for TextureDescription {}
 
 impl TextureDescription {
-    fn create<'a>(&self) -> Res<Arc<dyn Texture>> {
+    fn create<'a>(&self) -> Res<Texture> {
         Ok(match self.clone() {
             TextureDescription::SolidColor(c) => Arc::new(SolidColor { albedo: c }),
             TextureDescription::Checker(odd, even, scale) => Arc::new(CheckerTexture {
@@ -115,7 +118,7 @@ impl TextureDescription {
         })
     }
 
-    fn create_normal_texture(&self) -> Res<Arc<dyn NormalTexture>> {
+    fn create_normal_texture(&self) -> Res<NormalTexture> {
         Ok(match self.clone() {
             TextureDescription::RgbImage(path) => Arc::new(RgbImageTexture {
                 image: Image::load(path)?,
@@ -127,12 +130,12 @@ impl TextureDescription {
 
 #[derive(Debug, Default)]
 pub struct TextureStore {
-    textures: HashMap<TextureDescription, Arc<dyn Texture>>,
-    normal_textures: HashMap<TextureDescription, Arc<dyn NormalTexture>>,
+    textures: HashMap<TextureDescription, Texture>,
+    normal_textures: HashMap<TextureDescription, NormalTexture>,
 }
 
 impl TextureStore {
-    fn get(&mut self, description: TextureDescription) -> Res<Arc<dyn Texture>> {
+    fn get(&mut self, description: TextureDescription) -> Res<Texture> {
         if let Some(texture) = self.textures.get(&description) {
             return Ok(texture.clone());
         }
@@ -141,10 +144,7 @@ impl TextureStore {
         Ok(texture)
     }
 
-    fn get_normal_texture(
-        &mut self,
-        description: TextureDescription,
-    ) -> Res<Arc<dyn NormalTexture>> {
+    fn get_normal_texture(&mut self, description: TextureDescription) -> Res<NormalTexture> {
         if let Some(texture) = self.normal_textures.get(&description) {
             return Ok(texture.clone());
         }
@@ -153,7 +153,7 @@ impl TextureStore {
         Ok(texture)
     }
 
-    pub fn get_image(&self, name: PathBuf) -> Option<Arc<dyn Texture>> {
+    pub fn get_image(&self, name: PathBuf) -> Option<Texture> {
         self.textures.get(&TextureDescription::Image(name)).cloned()
     }
 }
@@ -164,12 +164,12 @@ pub struct SolidColor {
 }
 
 impl SolidColor {
-    pub fn new(albedo: Spectrum, store: &mut TextureStore) -> Arc<dyn Texture> {
+    pub fn new(albedo: Spectrum, store: &mut TextureStore) -> Texture {
         store.get(TextureDescription::SolidColor(albedo)).unwrap()
     }
 }
 
-impl Texture for SolidColor {
+impl GenericTexture<Spectrum> for SolidColor {
     fn value(&self, _uv: Uv, _point: &Pos) -> Spectrum {
         self.albedo
     }
@@ -177,18 +177,18 @@ impl Texture for SolidColor {
 
 #[derive(Debug)]
 pub struct CheckerTexture {
-    odd: Arc<dyn Texture>,
-    even: Arc<dyn Texture>,
+    odd: Texture,
+    even: Texture,
     inv_scale: Float,
 }
 
 impl CheckerTexture {
     pub fn new(
-        odd: Arc<dyn Texture>,
-        even: Arc<dyn Texture>,
+        odd: Texture,
+        even: Texture,
         scale: Float,
         store: &mut TextureStore,
-    ) -> Res<Arc<dyn Texture>> {
+    ) -> Res<Texture> {
         let descr = TextureDescription::Checker(odd, even, scale);
         store.get(descr)
     }
@@ -198,14 +198,14 @@ impl CheckerTexture {
         even: Spectrum,
         scale: Float,
         store: &mut TextureStore,
-    ) -> Arc<dyn Texture> {
+    ) -> Texture {
         let odd = store.get(TextureDescription::SolidColor(odd)).unwrap();
         let even = store.get(TextureDescription::SolidColor(even)).unwrap();
         Self::new(odd, even, scale, store).unwrap()
     }
 }
 
-impl Texture for CheckerTexture {
+impl GenericTexture<Spectrum> for CheckerTexture {
     fn value(&self, uv: Uv, point: &Pos) -> Spectrum {
         let x = Wrapping((point.x * self.inv_scale).floor() as isize);
         let y = Wrapping((point.y * self.inv_scale).floor() as isize);
@@ -225,12 +225,12 @@ pub struct ImageTexture {
 }
 
 impl ImageTexture {
-    pub fn new(path: PathBuf, store: &mut TextureStore) -> Res<Arc<dyn Texture>> {
+    pub fn new(path: PathBuf, store: &mut TextureStore) -> Res<Texture> {
         store.get(TextureDescription::Image(path))
     }
 }
 
-impl Texture for ImageTexture {
+impl GenericTexture<Spectrum> for ImageTexture {
     fn value(&self, mut uv: Uv, _point: &Pos) -> Spectrum {
         uv.x = uv.x.clamp(0.0, 1.0);
         uv.y = 1. - uv.y.clamp(0.0, 1.0);
@@ -256,10 +256,7 @@ pub struct RgbImageTexture {
 }
 
 impl RgbImageTexture {
-    pub fn new_normal_texture(
-        path: PathBuf,
-        store: &mut TextureStore,
-    ) -> Res<Arc<dyn NormalTexture>> {
+    pub fn new_normal_texture(path: PathBuf, store: &mut TextureStore) -> Res<NormalTexture> {
         store.get_normal_texture(TextureDescription::RgbImage(path))
     }
 
@@ -294,7 +291,7 @@ impl RgbImageTexture {
     }
 }
 
-impl Texture for RgbImageTexture {
+impl GenericTexture<Spectrum> for RgbImageTexture {
     fn value(&self, uv: Uv, _point: &Pos) -> Spectrum {
         let rgb = self.value_rgb(uv).data;
         Spectrum::from_rgb_arr(rgb.0[0])
@@ -303,23 +300,19 @@ impl Texture for RgbImageTexture {
 
 #[derive(Debug)]
 pub struct MulTexture {
-    nested: Arc<dyn Texture>,
+    nested: Texture,
     mul: Spectrum,
 }
 
 impl MulTexture {
-    pub fn new(
-        nested: Arc<dyn Texture>,
-        mul: Spectrum,
-        store: &mut TextureStore,
-    ) -> Arc<dyn Texture> {
+    pub fn new(nested: Texture, mul: Spectrum, store: &mut TextureStore) -> Texture {
         store
             .get(TextureDescription::TextureMul(nested, mul))
             .unwrap()
     }
 }
 
-impl Texture for MulTexture {
+impl GenericTexture<Spectrum> for MulTexture {
     fn value(&self, uv: Uv, point: &Pos) -> Spectrum {
         self.nested.value(uv, point) * self.mul
     }
@@ -340,18 +333,17 @@ impl NoiseTexture {
     }
 }
 
-impl Texture for NoiseTexture {
-    fn value(&self, _uv: Uv, point: &Pos) -> Spectrum {
+impl GenericTexture<Float> for NoiseTexture {
+    fn value(&self, _uv: Uv, point: &Pos) -> Float {
         // WColor::white() * (0.5 * (1. + self.noise.turbulence(point * self.scale, 7)))
-        Spectrum::white()
-            * (0.5 * (1. + (self.scale * point.z + 10. * self.noise.turbulence(*point, 7)).sin()))
+        0.5 * (1. + (self.scale * point.z + 10. * self.noise.turbulence(*point, 7)).sin())
     }
 }
 
 #[derive(Debug)]
 pub struct SkyboxTexture;
 
-impl Texture for SkyboxTexture {
+impl GenericTexture<Spectrum> for SkyboxTexture {
     fn value(&self, _uv: Uv, point: &Pos) -> Spectrum {
         let c = RGBColImpl::new(1., 1., 1.).lerp(
             &RGBColImpl::new(0.5, 0.7, 1.),
@@ -361,14 +353,16 @@ impl Texture for SkyboxTexture {
     }
 }
 
-pub trait NormalTexture: Debug + Send + Sync {
-    // TODO: Rename WorldDir to Dir
-    fn value(&self, uv: Uv, point: &Pos) -> Normal;
-}
-
-impl NormalTexture for RgbImageTexture {
+impl GenericTexture<Normal> for RgbImageTexture {
     fn value(&self, uv: Uv, _point: &Pos) -> Normal {
         let rgb = self.value_rgb(uv);
         Normal::normalize(rgb.x as Float, rgb.y as Float, rgb.z as Float)
+    }
+}
+
+impl<T: GenericTexture<Float>> GenericTexture<Spectrum> for T {
+    fn value(&self, uv: Uv, point: &Pos) -> Spectrum {
+        let v = <Self as GenericTexture<Float>>::value(self, uv, point);
+        Spectrum::white() * v
     }
 }

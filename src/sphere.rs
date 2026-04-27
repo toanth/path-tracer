@@ -16,42 +16,34 @@ pub struct Sphere {
     pub mid: UnnormalizedRay,
     pub radius: Float,
     pub bsdf: Bsdf,
-    bbox: AABB,
 }
 
 impl Sphere {
     pub fn new(mid: Pos, radius: Float, bsdf: Bsdf) -> Self {
         debug_assert!(radius > 0.0);
-        let rvec = Vec3::new(radius, radius, radius) * (1. + 1e-4);
-        let bbox = AABB::new(mid - rvec, mid + rvec);
         let mid = UnnormalizedRay {
             origin: mid,
             dir: WorldVec(Vec3::new(0., 0., 0.)),
         };
-        Self {
-            mid,
-            radius,
-            bsdf,
-            bbox,
-        }
+        Self { mid, radius, bsdf }
     }
 
     pub fn new_moving(mid1: Pos, mid2: Pos, radius: Float, bsdf: Bsdf) -> Self {
         debug_assert!(radius > 0.0);
-        let rvec = Vec3::new(radius, radius, radius);
-        let bbox1 = AABB::new(mid1 - rvec, mid1 + rvec);
-        let bbox2 = AABB::new(mid2 - rvec, mid2 + rvec);
-        let bbox = AABB::bounding(&bbox1, &bbox2);
         let mid = UnnormalizedRay {
             origin: mid1,
             dir: WorldVec(mid2 - mid1),
         };
-        Self {
-            mid,
-            radius,
-            bsdf,
-            bbox,
-        }
+        Self { mid, radius, bsdf }
+    }
+
+    pub fn get_bbox(&self) -> AABB {
+        let rvec = Vec3::new(self.radius, self.radius, self.radius);
+        let mid1 = self.mid.at(0.);
+        let mid2 = self.mid.at(1.);
+        let bbox1 = AABB::new(mid1 - rvec, mid1 + rvec);
+        let bbox2 = AABB::new(mid2 - rvec, mid2 + rvec);
+        AABB::bounding(&bbox1, &bbox2)
     }
 
     pub fn uv(&self, normal: WorldDir) -> Uv {
@@ -98,7 +90,11 @@ impl Sphere {
         let point = ray.at(t);
         // correct rounding errors
         let point = center + (point - center) * self.radius / (point - center).norm();
-        debug_assert!(self.bbox.contains(point), "{t} {point} {0:?}", self.bbox);
+        debug_assert!(
+            self.get_bbox().contains(point),
+            "{t} {point} {0:?}",
+            self.get_bbox()
+        );
         let normal = (point - center).normalize();
         // let normal = (point - center) / self.radius;
         let isect = Intersection::new(
@@ -115,7 +111,7 @@ impl Sphere {
 
 impl Object for Sphere {
     fn bbox(&self, _m: &[TriangleMesh]) -> AABB {
-        self.bbox
+        self.get_bbox()
     }
 
     // see <https://github.com/mmp/pbrt-v4/blob/master/src/pbrt/shapes.h>,

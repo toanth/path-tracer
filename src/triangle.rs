@@ -18,7 +18,7 @@ pub struct TriangleMesh {
     pub uvs: Vec<Uv>,
     pub reverse_orientation: bool,
     pub bsdf: Bsdf,
-    pub normal_map: Option<Arc<dyn NormalTexture>>,
+    pub normal_map: Option<NormalTexture>,
 }
 
 impl TriangleMesh {
@@ -30,7 +30,7 @@ impl TriangleMesh {
         uv_indices: Vec<u32>,
         uvs: Vec<Uv>,
         bsdf: Bsdf,
-        normal_map: Option<Arc<dyn NormalTexture>>,
+        normal_map: Option<NormalTexture>,
     ) -> Self {
         assert!(v_indices.len().is_multiple_of(3));
         assert!(n_indices.len().is_multiple_of(3));

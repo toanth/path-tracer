@@ -1,27 +1,13 @@
 use crate::common::{Float, Vec2};
 use crate::spectrum::{Spectrum, WaveLenCnt};
+use enum_dispatch::enum_dispatch;
 use std::fmt::Debug;
 
+#[enum_dispatch]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Filter {
     Box(BoxFilter),
     Gauss(GaussFilter),
-}
-
-impl FilterTrait for Filter {
-    fn radius(&self) -> Float {
-        match self {
-            Filter::Box(filter) => filter.radius(),
-            Filter::Gauss(filter) => filter.radius(),
-        }
-    }
-
-    fn eval(&self, p: Vec2) -> Float {
-        match self {
-            Filter::Box(filter) => filter.eval(p),
-            Filter::Gauss(filter) => filter.eval(p),
-        }
-    }
 }
 
 impl Filter {
@@ -33,6 +19,7 @@ impl Filter {
     }
 }
 
+#[enum_dispatch(Filter)]
 pub trait FilterTrait: Debug + Send + Sync {
     fn radius(&self) -> Float;
     fn radius_usize(&self) -> usize {

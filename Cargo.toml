@@ -2,7 +2,7 @@
 name = "ray_tracer"
 version = "0.1.0"
 edition = "2024"
-    
+
 [profile.release]
 lto = true
 panic = "abort"
@@ -29,6 +29,7 @@ strum = "0.28.0"
 strum_macros = "0.28.0"
 derive_more = { version = "2.1", features = ["full"] }
 itertools = "0.14"
+enum_dispatch = "0.3.13"
 rayon = "1.12"
 
 [features]

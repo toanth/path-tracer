@@ -37,7 +37,7 @@ pub struct EnvMap {
 }
 
 impl EnvMap {
-    pub fn new(texture: Arc<dyn Texture>) -> Self {
+    pub fn new(texture: Texture) -> Self {
         let bsdf = Bsdf::DiffuseLight(DiffuseLight::new(texture));
         let bbox = AABB::everything();
         Self { bsdf, bbox }

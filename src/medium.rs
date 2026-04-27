@@ -18,11 +18,7 @@ pub struct ConvexConstantMedium {
 }
 
 impl ConvexConstantMedium {
-    pub fn new(
-        boundary: Arc<dyn Object>,
-        density: Float,
-        phase_function: Arc<dyn Texture>,
-    ) -> Self {
+    pub fn new(boundary: Arc<dyn Object>, density: Float, phase_function: Texture) -> Self {
         let bsdf = Bsdf::Isotropic(Isotropic::new(phase_function));
         Self::new_with_bsdf(boundary, density, bsdf)
     }
@@ -99,22 +95,18 @@ impl Object for ConvexConstantMedium {
 pub struct ConvexMedium {
     boundary: Arc<dyn Object>,
     phase_function: Bsdf,
-    density: Arc<dyn Texture>,
+    density: Texture,
 }
 
 impl ConvexMedium {
-    pub fn new(
-        boundary: Arc<dyn Object>,
-        density: Arc<dyn Texture>,
-        phase_function: Arc<dyn Texture>,
-    ) -> Self {
+    pub fn new(boundary: Arc<dyn Object>, density: Texture, phase_function: Texture) -> Self {
         let bsdf = Bsdf::Isotropic(Isotropic::new(phase_function));
         Self::new_with_bsdf(boundary, density, bsdf)
     }
 
     pub fn new_with_color(
         boundary: Arc<dyn Object>,
-        density: Arc<dyn Texture>,
+        density: Texture,
         col: Spectrum,
         store: &mut TextureStore,
     ) -> Self {
@@ -124,7 +116,7 @@ impl ConvexMedium {
 
     pub fn new_with_bsdf(
         boundary: Arc<dyn Object>,
-        density: Arc<dyn Texture>,
+        density: Texture,
         phase_function: Bsdf,
     ) -> Self {
         Self {

@@ -3,10 +3,12 @@ use crate::geo::{IsectCtxt, Normal, ONB, Pos, WorldDir};
 use crate::object::Object;
 use crate::rand::{rand_dir, random_cosine_direction, random_phong_direction};
 use crate::ray::Ray;
+use enum_dispatch::enum_dispatch;
 use rand::RngExt;
 use std::fmt::Debug;
 use std::mem;
 
+#[enum_dispatch]
 pub trait Pdf: Debug + Send + Sync {
     // takes an IsectCtxt because it might have to perform an intersection test
     fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt<'_>) -> Float;
@@ -14,29 +16,12 @@ pub trait Pdf: Debug + Send + Sync {
 }
 
 // More performant than heap allocation
+#[enum_dispatch(Pdf)]
 #[derive(Debug, Clone)]
 pub enum SurfacePdf {
-    Sphere(SpherePdf),
-    Cosine(CosinePdf),
-    Phong(PhongPdf),
-}
-
-impl Pdf for SurfacePdf {
-    fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt<'_>) -> Float {
-        match self {
-            SurfacePdf::Sphere(pdf) => pdf.value(dir, ctxt),
-            SurfacePdf::Cosine(pdf) => pdf.value(dir, ctxt),
-            SurfacePdf::Phong(pdf) => pdf.value(dir, ctxt),
-        }
-    }
-
-    fn generate(&self, ctxt: &mut IsectCtxt<'_>) -> (WorldDir, Float) {
-        match self {
-            SurfacePdf::Sphere(pdf) => pdf.generate(ctxt),
-            SurfacePdf::Cosine(pdf) => pdf.generate(ctxt),
-            SurfacePdf::Phong(pdf) => pdf.generate(ctxt),
-        }
-    }
+    SpherePdf,
+    CosinePdf,
+    PhongPdf,
 }
 
 #[derive(Debug, Clone)]

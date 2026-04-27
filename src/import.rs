@@ -95,24 +95,23 @@ fn handle_materials(
     path: &Path,
     mat: &mut Material,
     store: &mut TextureStore,
-) -> Res<(Bsdf, Option<Arc<dyn NormalTexture>>)> {
+) -> Res<(Bsdf, Option<NormalTexture>)> {
     let rel_path = |p: &str| path.parent().unwrap_or(path).join(Path::new(p));
 
-    let mut texture =
-        |tex: &Option<String>, mul: Option<[WaveLenCnt; 3]>| -> Res<Arc<dyn Texture>> {
-            Ok(if let Some(texture) = tex {
-                let path = rel_path(texture);
-                let texture = ImageTexture::new(path, store)?;
-                if let Some(mul) = mul {
-                    MulTexture::new(texture, Spectrum::from_rgb_arr(mul), store)
-                } else {
-                    texture
-                }
+    let mut texture = |tex: &Option<String>, mul: Option<[WaveLenCnt; 3]>| -> Res<Texture> {
+        Ok(if let Some(texture) = tex {
+            let path = rel_path(texture);
+            let texture = ImageTexture::new(path, store)?;
+            if let Some(mul) = mul {
+                MulTexture::new(texture, Spectrum::from_rgb_arr(mul), store)
             } else {
-                let ambient = mul.unwrap_or([0.; 3]);
-                SolidColor::new(Spectrum::from_rgb_arr(ambient), store)
-            })
-        };
+                texture
+            }
+        } else {
+            let ambient = mul.unwrap_or([0.; 3]);
+            SolidColor::new(Spectrum::from_rgb_arr(ambient), store)
+        })
+    };
     let ambient = texture(&mat.ambient_texture, mat.ambient)?;
     let specular = texture(&mat.specular_texture, mat.specular)?;
     let diffuse = texture(&mat.diffuse_texture, mat.diffuse)?;

@@ -6,9 +6,9 @@ use crate::rand::{RandEngine, rand_dir};
 use crate::ray::Ray;
 use crate::spectrum::{Spectrum, WaveLenCnt};
 use crate::texture::{SolidColor, Texture, TextureStore};
+use enum_dispatch::enum_dispatch;
 use rand::RngExt;
 use std::fmt::Debug;
-use std::sync::Arc;
 
 // TODO: If we make the probability of picking the bsdf instead of light sources for MIS depend on the roughness,
 // specular reflection simply becomes diffuse reflection with 0 roughness
@@ -17,52 +17,19 @@ pub enum ScatterType {
     Diffuse(SurfacePdf),
 }
 
-#[derive(Debug, Clone)]
+#[enum_dispatch]
+#[derive(Clone, Debug)]
 pub enum Bsdf {
-    Dielectric(Dielectric),
-    DiffuseLight(DiffuseLight),
-    Isotropic(Isotropic),
-    Lambertian(Lambertian),
-    Metal(Metal),
-    Phong(Phong),
+    Dielectric,
+    DiffuseLight,
+    Isotropic,
+    Lambertian,
+    Metal,
+    Phong,
 }
 
-impl Bsdf {
-    /// depth is used to simulate the ambient component in the Phong model
-    pub fn emission(&self, isect: &Intersection, depth: usize) -> Spectrum {
-        match self {
-            Bsdf::Dielectric(bsdf) => bsdf.emission(isect, depth),
-            Bsdf::DiffuseLight(bsdf) => bsdf.emission(isect, depth),
-            Bsdf::Isotropic(bsdf) => bsdf.emission(isect, depth),
-            Bsdf::Lambertian(bsdf) => bsdf.emission(isect, depth),
-            Bsdf::Metal(bsdf) => bsdf.emission(isect, depth),
-            Bsdf::Phong(bsdf) => bsdf.emission(isect, depth),
-        }
-    }
-
-    pub fn eval(&self, isect: &Intersection, r_in: &Ray, r_out: &Ray) -> Spectrum {
-        match self {
-            Bsdf::Dielectric(bsdf) => bsdf.eval(isect, r_in.d, r_out.d),
-            Bsdf::DiffuseLight(bsdf) => bsdf.eval(isect, r_in.d, r_out.d),
-            Bsdf::Isotropic(bsdf) => bsdf.eval(isect, r_in.d, r_out.d),
-            Bsdf::Lambertian(bsdf) => bsdf.eval(isect, r_in.d, r_out.d),
-            Bsdf::Metal(bsdf) => bsdf.eval(isect, r_in.d, r_out.d),
-            Bsdf::Phong(bsdf) => bsdf.eval(isect, r_in.d, r_out.d),
-        }
-    }
-
-    pub fn scatter_type(&self, isect: &Intersection, rng: &mut RandEngine) -> ScatterType {
-        match self {
-            Bsdf::Dielectric(bsdf) => bsdf.scatter_type(isect, rng),
-            Bsdf::DiffuseLight(bsdf) => bsdf.scatter_type(isect, rng),
-            Bsdf::Isotropic(bsdf) => bsdf.scatter_type(isect, rng),
-            Bsdf::Lambertian(bsdf) => bsdf.scatter_type(isect, rng),
-            Bsdf::Metal(bsdf) => bsdf.scatter_type(isect, rng),
-            Bsdf::Phong(bsdf) => bsdf.scatter_type(isect, rng),
-        }
-    }
-}
-trait BsdfTrait: Debug + Send + Sync {
+#[enum_dispatch(Bsdf)]
+pub trait BsdfTrait: Debug + Send + Sync {
     fn emission(&self, _isect: &Intersection, _depth: usize) -> Spectrum {
         Spectrum::black()
     }
@@ -74,11 +41,11 @@ trait BsdfTrait: Debug + Send + Sync {
 
 #[derive(Debug, Clone)]
 pub struct Lambertian {
-    texture: Arc<dyn Texture>,
+    texture: Texture,
 }
 
 impl Lambertian {
-    pub fn new(texture: Arc<dyn Texture>) -> Self {
+    pub fn new(texture: Texture) -> Self {
         Self { texture }
     }
     pub fn new_with_color(color: Spectrum, store: &mut TextureStore) -> Self {
@@ -88,7 +55,7 @@ impl Lambertian {
 
 impl BsdfTrait for Lambertian {
     fn scatter_type(&self, isect: &Intersection, _rng: &mut RandEngine) -> ScatterType {
-        ScatterType::Diffuse(SurfacePdf::Cosine(CosinePdf::new(isect.shading_normal)))
+        ScatterType::Diffuse(CosinePdf::new(isect.shading_normal).into())
     }
 
     fn eval(&self, isect: &Intersection, _w_in: WorldDir, _w_out: WorldDir) -> Spectrum {
@@ -207,11 +174,11 @@ impl Dielectric {
 
 #[derive(Debug, Clone)]
 pub struct Isotropic {
-    reflectance: Arc<dyn Texture>,
+    reflectance: Texture,
 }
 
 impl Isotropic {
-    pub fn new(reflectance: Arc<dyn Texture>) -> Self {
+    pub fn new(reflectance: Texture) -> Self {
         Self { reflectance }
     }
 
@@ -223,7 +190,7 @@ impl Isotropic {
 
 impl BsdfTrait for Isotropic {
     fn scatter_type(&self, _isect: &Intersection, _rng: &mut RandEngine) -> ScatterType {
-        ScatterType::Diffuse(SurfacePdf::Sphere(SpherePdf))
+        ScatterType::Diffuse(SpherePdf.into())
     }
 
     fn eval(&self, isect: &Intersection, _w_in: WorldDir, _w_out: WorldDir) -> Spectrum {
@@ -233,11 +200,11 @@ impl BsdfTrait for Isotropic {
 
 #[derive(Debug, Clone)]
 pub struct DiffuseLight {
-    texture: Arc<dyn Texture>,
+    texture: Texture,
 }
 
 impl DiffuseLight {
-    pub fn new(texture: Arc<dyn Texture>) -> Self {
+    pub fn new(texture: Texture) -> Self {
         Self { texture }
     }
 
@@ -268,10 +235,10 @@ impl BsdfTrait for DiffuseLight {
 // Does not ensure that diffuse + specular <= 1., so might not conserve energy
 #[derive(Debug, Clone)]
 pub struct Phong {
-    pub ambient: Arc<dyn Texture>,
-    pub specular: Arc<dyn Texture>,
-    pub diffuse: Arc<dyn Texture>,
-    pub emissive: Arc<dyn Texture>,
+    pub ambient: Texture,
+    pub specular: Texture,
+    pub diffuse: Texture,
+    pub emissive: Texture,
     pub shininess: Float,
 }
 
@@ -311,12 +278,15 @@ impl BsdfTrait for Phong {
         let specular = self.specular.value(isect.uv, &isect.point).0.sum();
         let diffuse = self.diffuse.value(isect.uv, &isect.point).0.sum();
         let specular_p = (specular / (specular + diffuse + 1e-5)).clamp(0.1, 0.9) as Float;
-        ScatterType::Diffuse(SurfacePdf::Phong(PhongPdf::new(
-            isect.shading_normal,
-            specular_p,
-            self.shininess,
-            isect.ray.d,
-        )))
+        ScatterType::Diffuse(
+            PhongPdf::new(
+                isect.shading_normal,
+                specular_p,
+                self.shininess,
+                isect.ray.d,
+            )
+            .into(),
+        )
     }
 
     fn eval(&self, isect: &Intersection, w_in: WorldDir, w_out: WorldDir) -> Spectrum {

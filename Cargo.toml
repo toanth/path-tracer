@@ -18,6 +18,7 @@ debug-assertions = true
 arrayvec = "0.7"
 nalgebra = "0.34"
 tobj = { version = "4.0.3", features = ["default", "merging"] }
+path-slash = "0.2"
 image = { version = "0.25", features = ["default-formats"] }
 egui = "0.34"
 eframe = "0.34"

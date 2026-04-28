@@ -238,10 +238,7 @@ fn checkered_spheres() -> RenderJob {
 
 fn earth() -> Res<RenderJob> {
     let mut scene = Scene::default();
-    let earth = ImageTexture::new(
-        PathBuf::from_str("images/earthmap.jpg")?,
-        scene.texture_store(),
-    )?;
+    let earth = ImageTexture::new_from_cwd("images/earthmap.jpg", scene.texture_store())?;
     let earth = Bsdf::Lambertian(Lambertian::new(earth));
     let globe = Sphere::new(Pos::origin(), 2., earth);
     scene.add(globe);
@@ -676,8 +673,8 @@ fn final_scene(
     );
     scene.add(global_fog);
 
-    let emat = Bsdf::Lambertian(Lambertian::new(ImageTexture::new(
-        PathBuf::from_str("images/earthmap.jpg")?,
+    let emat = Bsdf::Lambertian(Lambertian::new(ImageTexture::new_from_cwd(
+        "images/earthmap.jpg",
         scene.texture_store(),
     )?));
     scene.add(Sphere::new(Pos::new(400., 200., 400.), 100., emat));
@@ -721,10 +718,7 @@ fn final_scene(
 
 pub fn env_map() -> Res<RenderJob> {
     let mut scene = Scene::default();
-    let texture = ImageTexture::new(
-        PathBuf::from_str("images/stpeters_probe.hdr")?,
-        scene.texture_store(),
-    )?;
+    let texture = ImageTexture::new_from_cwd("images/stpeters_probe.hdr", scene.texture_store())?;
     scene.env_map = Arc::new(EnvMap::new(texture));
     let bsdf = Bsdf::Metal(Metal::new(Spectrum::white(), 0.));
     let sphere = Sphere::new(Pos::new(0., 0., -2.), 1.0, bsdf);
@@ -971,7 +965,7 @@ fn blender_monkey() -> Res<RenderJob> {
 }
 
 fn sponza() -> Res<RenderJob> {
-    let file = Path::new("images/Sponza/sponza.obj");
+    let file = Path::new("images/Sponza/models/sponza.obj");
     let mut job = import_scene_from_obj(file)?;
     let mut camera_opts = CameraOpts::default();
     camera_opts.look_from = Pos::new(800., 128., -50.);

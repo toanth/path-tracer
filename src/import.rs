@@ -7,7 +7,10 @@ use crate::object::ObjList;
 use crate::scene::Scene;
 use crate::spectrum::{Spectrum, WaveLenCnt};
 use crate::sphere::Sphere;
-use crate::texture::{BumpMapTexture, ImageTexture, MulTexture, SolidColor, Texture, TextureStore};
+use crate::texture::{
+    FloatTexture, ImageTexture, MulFloatTexture, MulTexture, SolidColor, SolidFloat, Texture,
+    Texture1D, TextureStore,
+};
 use crate::triangle::TriangleMesh;
 use anyhow::anyhow;
 use itertools::Itertools;
@@ -68,7 +71,8 @@ pub fn load_obj(path: &Path, store: &mut TextureStore) -> Res<Vec<TriangleMesh>>
                 Spectrum::from_rgb(0.2, 1., 1.),
                 Spectrum::from_rgb(0., 0., 1.),
                 Spectrum::from_rgb(0., 0., 0.),
-                0.5,
+                60.,
+                1.,
                 store,
             ));
             (bsdf, None)
@@ -90,16 +94,13 @@ pub fn load_obj(path: &Path, store: &mut TextureStore) -> Res<Vec<TriangleMesh>>
 }
 
 fn handle_materials(
-    path: &Path,
+    root: &Path,
     mat: &mut Material,
     store: &mut TextureStore,
-) -> Res<(Bsdf, Option<Arc<BumpMapTexture>>)> {
-    let rel_path = |p: &str| path.parent().unwrap_or(path).join(Path::new(p));
-
+) -> Res<(Bsdf, Option<FloatTexture>)> {
     let mut texture = |tex: &Option<String>, mul: Option<[WaveLenCnt; 3]>| -> Res<Texture> {
         Ok(if let Some(texture) = tex {
-            let path = rel_path(texture);
-            let texture = ImageTexture::new(path, store)?;
+            let texture = ImageTexture::new(texture.clone(), root, store)?;
             if let Some(mul) = mul {
                 if mul == [0.; 3] {
                     SolidColor::new(Spectrum::black(), store)
@@ -114,8 +115,11 @@ fn handle_materials(
             SolidColor::new(Spectrum::from_rgb_arr(ambient), store)
         })
     };
-    // let ambient = texture(&mat.ambient_texture, mat.diffuse)?; // TODO: Remove
-    let ambient = texture(&mat.ambient_texture, mat.ambient)?;
+    let ambient = texture(
+        &mat.ambient_texture,
+        mat.ambient.map(|x| x.map(|x| x / 10.)),
+    )?;
+    // let ambient = texture(&mat.ambient_texture, mat.ambient)?;
     let specular = texture(&mat.specular_texture, mat.specular)?;
     let diffuse = texture(&mat.diffuse_texture, mat.diffuse)?;
     let emissive = mat
@@ -129,13 +133,27 @@ fn handle_materials(
         .remove("map_emissive")
         .or(mat.unknown_param.remove("map_Ke"));
     let emissive = texture(&emissive_texture, emissive)?;
-    let shininess = mat.shininess.unwrap_or(60.) as Float;
+    let shininess = SolidFloat(mat.shininess.unwrap_or(60.) as Float);
+    let shininess = if let Some(tex) = &mat.shininess_texture {
+        let texture = Texture1D::new(tex.clone(), root, store)?;
+        MulFloatTexture::new(texture, shininess.0)
+    } else {
+        Arc::new(shininess)
+    };
+    let dissolve = SolidFloat(mat.dissolve.unwrap_or(1.) as Float);
+    let dissolve = if let Some(tex) = &mat.dissolve_texture {
+        let texture = Texture1D::new(tex.into(), root, store)?;
+        MulFloatTexture::new(texture, dissolve.0)
+    } else {
+        Arc::new(dissolve)
+    };
     let phong = Phong {
         ambient,
         specular,
         diffuse,
         emissive,
         shininess,
+        dissolve,
     };
     let bump_texture = mat
         .normal_texture
@@ -145,7 +163,7 @@ fn handle_materials(
     let bump_texture = if let Some(normals) = bump_texture {
         eprintln!("Using bump texture for {}", mat.name);
         // as bump mapping
-        Some(BumpMapTexture::new(rel_path(&normals), store)?)
+        Some(Texture1D::new(normals.into(), root, store)?)
     } else {
         None
     };

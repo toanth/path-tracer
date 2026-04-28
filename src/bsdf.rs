@@ -1,11 +1,11 @@
 use crate::common::{FRAC_1_PI, Float, PI};
-use crate::geo::{NormVecExtensions, VecExtensions, WorldDir};
+use crate::geo::{NormVecExtensions, Pos, Uv, VecExtensions, WorldDir};
 use crate::intersection::Intersection;
 use crate::pdf::{CosinePdf, PhongPdf, SpherePdf, SurfacePdf};
 use crate::rand::{RandEngine, rand_dir};
 use crate::ray::Ray;
 use crate::spectrum::{Spectrum, WaveLenCnt};
-use crate::texture::{SolidColor, Texture, TextureStore};
+use crate::texture::{FloatTexture, SolidColor, SolidFloat, Texture, TextureStore};
 use enum_dispatch::enum_dispatch;
 use rand::RngExt;
 use std::fmt::Debug;
@@ -32,6 +32,10 @@ pub enum Bsdf {
 pub trait BsdfTrait: Debug + Send + Sync {
     fn emission(&self, _isect: &Intersection, _depth: usize) -> Spectrum {
         Spectrum::black()
+    }
+
+    fn opaqueness(&self, _uv: Uv, _pos: &Pos) -> Float {
+        1.
     }
 
     fn scatter_type(&self, isect: &Intersection, _rng: &mut RandEngine) -> ScatterType;
@@ -239,7 +243,9 @@ pub struct Phong {
     pub specular: Texture,
     pub diffuse: Texture,
     pub emissive: Texture,
-    pub shininess: Float,
+    // TODO: Use enum instead of trait object
+    pub shininess: FloatTexture,
+    pub dissolve: FloatTexture,
 }
 
 impl Phong {
@@ -249,18 +255,22 @@ impl Phong {
         diffuse: Spectrum,
         emissive: Spectrum,
         shininess: Float,
+        dissolve: Float,
         store: &mut TextureStore,
     ) -> Self {
         let ambient = SolidColor::new(ambient, store);
         let specular = SolidColor::new(specular, store);
         let diffuse = SolidColor::new(diffuse, store);
         let emissive = SolidColor::new(emissive, store);
+        let shininess = SolidFloat::new(shininess);
+        let dissolve = SolidFloat::new(dissolve);
         Self {
             ambient,
             specular,
             diffuse,
             emissive,
             shininess,
+            dissolve,
         }
     }
 }
@@ -268,24 +278,23 @@ impl Phong {
 impl BsdfTrait for Phong {
     fn emission(&self, isect: &Intersection, depth: usize) -> Spectrum {
         let mut emission = self.emissive.value(isect.uv, &isect.point);
-        if depth <= 2 {
+        if depth <= 1 {
             emission += self.ambient.value(isect.uv, &isect.point);
         }
         emission
     }
 
+    fn opaqueness(&self, uv: Uv, pos: &Pos) -> Float {
+        self.dissolve.value(uv, pos)
+    }
+
     fn scatter_type(&self, isect: &Intersection, _rng: &mut RandEngine) -> ScatterType {
         let specular = self.specular.value(isect.uv, &isect.point).0.sum();
         let diffuse = self.diffuse.value(isect.uv, &isect.point).0.sum();
+        let shininess = self.shininess.value(isect.uv, &isect.point);
         let specular_p = (specular / (specular + diffuse + 1e-5)).clamp(0.1, 0.9) as Float;
         ScatterType::Diffuse(
-            PhongPdf::new(
-                isect.shading_normal,
-                specular_p,
-                self.shininess,
-                isect.ray.d,
-            )
-            .into(),
+            PhongPdf::new(isect.shading_normal, specular_p, shininess, isect.ray.d).into(),
         )
     }
 
@@ -294,9 +303,9 @@ impl BsdfTrait for Phong {
         let specular = self.specular.value(isect.uv, &isect.point);
         let diffuse = diffuse / FRAC_1_PI as WaveLenCnt;
         let reflected = w_in.reflect(isect.shading_normal);
+        let shininess = self.shininess.value(isect.uv, &isect.point);
         let cos = reflected.dot(&w_out).max(0.);
-        let specular =
-            specular * (self.shininess + 2.) / (PI as WaveLenCnt * 2.) * cos.powf(self.shininess);
+        let specular = specular * (shininess + 2.) / (PI as WaveLenCnt * 2.) * cos.powf(shininess);
         let attenuation = diffuse + specular;
         attenuation
     }

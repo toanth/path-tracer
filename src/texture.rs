@@ -1,6 +1,6 @@
 use crate::common::{Float, Res};
 use crate::geo::{Pos, Uv};
-use crate::image::{Image, load_image};
+use crate::image::{Image, try_load_image_relative};
 use crate::noise::Perlin;
 use crate::rand::RandEngine;
 use crate::spectrum::{RGBColImpl, Spectrum, WaveLenCnt};
@@ -10,7 +10,7 @@ use std::fmt::Debug;
 use std::hash::{Hash, Hasher};
 use std::mem;
 use std::num::Wrapping;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::ptr::addr_eq;
 use std::sync::Arc;
 
@@ -20,11 +20,13 @@ pub trait GenericTexture<T>: Debug + Send + Sync {
 
 pub type Texture = Arc<dyn GenericTexture<Spectrum>>;
 
+pub type FloatTexture = Arc<dyn GenericTexture<Float>>;
+
 #[derive(Debug, Clone)]
 enum TextureDescription {
     SolidColor(Spectrum),
     Checker(Texture, Texture, Float),
-    Image(PathBuf),
+    Image(String, PathBuf),
     TextureMul(Texture, Spectrum),
 }
 
@@ -37,8 +39,9 @@ impl Hash for TextureDescription {
                 Arc::as_ptr(even).hash(state);
                 scale.to_ne_bytes().hash(state);
             }
-            TextureDescription::Image(path) => {
+            TextureDescription::Image(path, root) => {
                 path.hash(state);
+                root.hash(state);
             }
             TextureDescription::TextureMul(nested, spectrum) => {
                 Arc::as_ptr(nested).hash(state);
@@ -68,11 +71,11 @@ impl PartialEq for TextureDescription {
                     && addr_eq(Arc::as_ptr(odd2), Arc::as_ptr(odd))
                     && addr_eq(Arc::as_ptr(even), Arc::as_ptr(even2))
             }
-            TextureDescription::Image(path) => {
-                let TextureDescription::Image(path2) = other else {
+            TextureDescription::Image(path, root) => {
+                let TextureDescription::Image(path2, root2) = other else {
                     unreachable!()
                 };
-                path == path2
+                path == path2 && root == root2
             }
             TextureDescription::TextureMul(nested, mul) => {
                 let TextureDescription::TextureMul(nested2, mul2) = other else {
@@ -95,8 +98,8 @@ impl TextureDescription {
                 even,
                 inv_scale: 1. / scale,
             }),
-            TextureDescription::Image(path) => Arc::new(ImageTexture {
-                image: Image::load(path)?,
+            TextureDescription::Image(path, root) => Arc::new(ImageTexture {
+                image: Image::try_load_relative(&path, &root)?,
             }),
             TextureDescription::TextureMul(nested, mul) => Arc::new(MulTexture { nested, mul }),
         })
@@ -106,7 +109,7 @@ impl TextureDescription {
 #[derive(Debug, Default)]
 pub struct TextureStore {
     textures: HashMap<TextureDescription, Texture>,
-    normal_textures: HashMap<PathBuf, Arc<BumpMapTexture>>,
+    textures_1d: HashMap<(String, PathBuf), Arc<Texture1D>>,
 }
 
 impl TextureStore {
@@ -119,18 +122,15 @@ impl TextureStore {
         Ok(texture)
     }
 
-    fn get_bump_texture(&mut self, path: PathBuf) -> Res<Arc<BumpMapTexture>> {
-        if let Some(texture) = self.normal_textures.get(&path) {
+    fn get_1d_texture(&mut self, path: String, root: PathBuf) -> Res<FloatTexture> {
+        let path_and_root = (path.clone(), root.clone());
+        if let Some(texture) = self.textures_1d.get(&path_and_root) {
             return Ok(texture.clone());
         }
-        let image = load_image(&path)?.into_luma8();
-        let texture = Arc::new(BumpMapTexture { image });
-        self.normal_textures.insert(path, texture.clone());
+        let image = try_load_image_relative(&path, &root)?.into_luma8();
+        let texture = Arc::new(Texture1D { image });
+        self.textures_1d.insert(path_and_root, texture.clone());
         Ok(texture)
-    }
-
-    pub fn get_image(&self, name: PathBuf) -> Option<Texture> {
-        self.textures.get(&TextureDescription::Image(name)).cloned()
     }
 }
 
@@ -201,8 +201,16 @@ pub struct ImageTexture {
 }
 
 impl ImageTexture {
-    pub fn new(path: PathBuf, store: &mut TextureStore) -> Res<Texture> {
-        store.get(TextureDescription::Image(path))
+    pub fn new(path: String, root: &Path, store: &mut TextureStore) -> Res<Texture> {
+        store.get(TextureDescription::Image(path, root.to_owned()))
+    }
+
+    pub fn new_from_cwd(path: &str, store: &mut TextureStore) -> Res<Texture> {
+        Self::new(
+            path.to_owned(),
+            &std::env::current_dir().unwrap_or(PathBuf::from(".")),
+            store,
+        )
     }
 }
 
@@ -282,13 +290,15 @@ impl GenericTexture<Spectrum> for SkyboxTexture {
 }
 
 #[derive(Debug, Clone)]
-pub struct BumpMapTexture {
+pub struct Texture1D {
     image: image::GrayImage,
 }
 
-impl BumpMapTexture {
-    pub fn new(path: PathBuf, store: &mut TextureStore) -> Res<Arc<Self>> {
-        store.get_bump_texture(path)
+impl Texture1D {
+    pub fn new(path: String, root: &Path, store: &mut TextureStore) -> Res<FloatTexture> {
+        let root = root.to_owned();
+        let arc = store.get_1d_texture(path, root)?;
+        Ok(arc.into())
     }
 
     fn get_pixel(&self, x: u32, y: u32) -> Float {
@@ -297,7 +307,7 @@ impl BumpMapTexture {
             .0[0] as Float
     }
 
-    pub fn bump_value(&self, mut uv: Uv) -> Float {
+    pub fn value_1d(&self, mut uv: Uv) -> Float {
         uv.x = uv.x.clamp(0.0, 1.0);
         uv.y = 1. - uv.y.clamp(0.0, 1.0);
         let i = uv.x * (self.image.width() - 1) as Float;
@@ -312,13 +322,47 @@ impl BumpMapTexture {
         let c0 = c10 * alpha + c00 * (1. - alpha);
         let c1 = c11 * alpha + c01 * (1. - alpha);
         let res = c1 * beta + c0 * (1. - beta);
-        res
+        res / 256.
     }
 }
 
-impl GenericTexture<Float> for BumpMapTexture {
+impl GenericTexture<Float> for Texture1D {
     fn value(&self, uv: Uv, _point: &Pos) -> Float {
-        self.bump_value(uv)
+        self.value_1d(uv)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SolidFloat(pub Float);
+
+impl SolidFloat {
+    pub fn new(float: Float) -> FloatTexture {
+        Arc::new(Self(float))
+    }
+}
+
+impl GenericTexture<Float> for SolidFloat {
+    fn value(&self, _uv: Uv, _point: &Pos) -> Float {
+        self.0
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MulFloatTexture {
+    mul: Float,
+    image: FloatTexture,
+}
+
+impl MulFloatTexture {
+    pub fn new(nested: FloatTexture, mul: Float) -> FloatTexture {
+        let res = Self { mul, image: nested };
+        Arc::new(res)
+    }
+}
+
+impl GenericTexture<Float> for MulFloatTexture {
+    fn value(&self, uv: Uv, point: &Pos) -> Float {
+        self.image.value(uv, point) * self.mul
     }
 }
 

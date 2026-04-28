@@ -48,6 +48,18 @@ impl DebugInfo {
     }
 }
 
+#[derive(Debug, Default, Copy, Clone, PartialEq)]
+pub struct BsdfDebugOpts {
+    /// If true, geo normals are used instead of shading normals
+    pub disable_shading_normal: bool,
+    /// If true, shading normals arne't adjusted with bump maps
+    pub disable_bump_map: bool,
+    /// If true, the Phong BSDF's dissolve component is ignored
+    pub disable_dissolve: bool,
+    /// If true, the Phong BSDF's ambient component is ignored
+    pub disable_ambient: bool,
+}
+
 #[derive(Debug, Copy, Clone, PartialEq)]
 pub struct RenderOpts {
     /// The number of samples per pixel; samples are stratified across the pixel
@@ -64,6 +76,8 @@ pub struct RenderOpts {
     pub interactive: bool,
     /// Unless `None`, the image records the average time the specified event happened instead of the color
     pub debug_info: DebugInfo,
+    /// Allows changing BSDF options
+    pub bsdf_opts: BsdfDebugOpts,
 }
 
 impl RenderOpts {
@@ -76,6 +90,7 @@ impl RenderOpts {
             num_threads: None,
             interactive: false,
             debug_info: DebugInfo::None,
+            bsdf_opts: BsdfDebugOpts::default(),
         }
     }
 
@@ -336,6 +351,7 @@ impl Camera {
                     let mut ctxt = IsectCtxt {
                         rng,
                         meshes: &scene.meshes,
+                        bsdf_opts: opts.bsdf_opts,
                     };
                     let sample = renderer.trace(ray, &mut ctxt);
                     rng = ctxt.rng;

@@ -56,7 +56,12 @@ impl Sphere {
     // see <https://github.com/mmp/pbrt-v4/blob/master/src/pbrt/shapes.h>,
     // <https://pbr-book.org/4ed/Shapes/Managing_Rounding_Error#AccurateQuadraticDiscriminants>
     // and <https://pbr-book.org/4ed/Shapes/Spheres#eq:sphere-isect-coeffs>
-    fn isect_impl(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
+    fn isect_impl(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        ctxt: &IsectCtxt,
+    ) -> Option<Intersection<'_>> {
         ray.d.0.dbg_assert_normalized();
         let center = self.mid.at(ray.time);
         let dist = ray.o - center;
@@ -104,6 +109,7 @@ impl Sphere {
             Normal(Unit::new_unchecked(normal)),
             self.uv(WorldDir::unchecked(normal)),
             &self.bsdf,
+            ctxt.bsdf_opts,
         );
         Some(isect)
     }
@@ -121,13 +127,13 @@ impl Object for Sphere {
         &self,
         ray: &Ray,
         valid_t: Interval,
-        _ctxt: &mut IsectCtxt,
+        ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
-        self.isect_impl(ray, valid_t)
+        self.isect_impl(ray, valid_t, ctxt)
     }
 
-    fn pdf_value(&self, ray: &Ray, _ctxt: &mut IsectCtxt<'_>) -> Float {
-        let Some(isect) = self.isect_impl(ray, INF_RAY) else {
+    fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt<'_>) -> Float {
+        let Some(isect) = self.isect_impl(ray, INF_RAY, ctxt) else {
             return 0.;
         };
         if isect.t < self.radius {
@@ -179,7 +185,11 @@ mod tests {
             WorldDir::from_vec(Vec3::new(1.5, 2.0, 0.0)),
             0.,
         );
-        let mut ctxt = IsectCtxt { rng, meshes: &[] };
+        let mut ctxt = IsectCtxt {
+            rng,
+            meshes: &[],
+            bsdf_opts: Default::default(),
+        };
         let isect = sphere.intersect(&ray, UNIVERSE, &mut ctxt).unwrap();
         assert!(isect.front_face);
         assert_eq!(isect.point.coords.norm(), 2.0);

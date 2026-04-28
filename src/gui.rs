@@ -121,6 +121,22 @@ impl Gui {
 
             ui.separator();
 
+            let mut bsdf_opts = self.job.render_opts.bsdf_opts;
+            ui.checkbox(&mut bsdf_opts.disable_bump_map, "Disable bump mapping");
+            ui.checkbox(
+                &mut bsdf_opts.disable_shading_normal,
+                "Disable shading normals",
+            );
+            ui.checkbox(
+                &mut bsdf_opts.disable_ambient,
+                "Disable ambient Phong component",
+            );
+            ui.checkbox(
+                &mut bsdf_opts.disable_dissolve,
+                "Disable dissolve Phong component",
+            );
+            ui.separator();
+
             let mut spp = self.job.render_opts.spp;
             Slider::new(&mut spp, 1..=100_000)
                 .logarithmic(true)
@@ -172,6 +188,7 @@ impl Gui {
                 num_threads: Some(num_threads),
                 interactive: true,
                 debug_info: debug_count,
+                bsdf_opts,
             };
             if opts != self.job.render_opts {
                 self.job.camera.stop.store(true, Relaxed);

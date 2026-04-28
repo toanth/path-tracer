@@ -58,7 +58,7 @@ impl Object for EnvMap {
         &self,
         ray: &Ray,
         _valid_t: Interval,
-        _ctxt: &mut IsectCtxt,
+        ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
         let t = Float::INFINITY;
         let p = Pos::from(ray.d.vec());
@@ -75,6 +75,7 @@ impl Object for EnvMap {
             Normal::from_vec(-p.coords),
             uv,
             &self.bsdf,
+            ctxt.bsdf_opts,
         ))
     }
 

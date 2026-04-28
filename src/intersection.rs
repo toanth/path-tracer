@@ -1,4 +1,5 @@
 use crate::bsdf::Bsdf;
+use crate::camera::BsdfDebugOpts;
 use crate::common::Float;
 use crate::geo::{Normal, Pos, Uv, WorldDir};
 use crate::ray::Ray;
@@ -15,10 +16,19 @@ pub struct Intersection<'a> {
     pub bsdf: &'a Bsdf,
     pub uv: Uv,
     pub debug_cnt: WaveLenCnt,
+    pub bsdf_opts: BsdfDebugOpts,
 }
 
 impl<'a> Intersection<'a> {
-    pub fn new(ray: Ray, t: Float, point: Pos, mut normal: Normal, uv: Uv, bsdf: &'a Bsdf) -> Self {
+    pub fn new(
+        ray: Ray,
+        t: Float,
+        point: Pos,
+        mut normal: Normal,
+        uv: Uv,
+        bsdf: &'a Bsdf,
+        bsdf_opts: BsdfDebugOpts,
+    ) -> Self {
         let front_face = ray.d.dot(&normal) <= 0.;
         if !front_face {
             normal = -normal;
@@ -33,6 +43,7 @@ impl<'a> Intersection<'a> {
             bsdf,
             uv,
             debug_cnt: 0.,
+            bsdf_opts,
         }
     }
 

@@ -87,6 +87,7 @@ impl Object for ConvexConstantMedium {
             normal,
             Uv::default(),
             &self.phase_function,
+            ctxt.bsdf_opts,
         ))
     }
 }
@@ -183,6 +184,7 @@ impl Object for ConvexMedium {
             normal,
             Uv::default(),
             &self.phase_function,
+            ctxt.bsdf_opts,
         ))
     }
 }

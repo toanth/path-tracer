@@ -180,11 +180,12 @@ impl Object for Triangle {
         let uv = b[0] * uv_vals[0] + b[1] * uv_vals[1] + b[2] * uv_vals[2];
         let bsdf = &mesh.bsdf;
         let alpha = bsdf.opaqueness(uv, &point);
-        if !ctxt.rng.random_bool(alpha) {
+        if !ctxt.bsdf_opts.disable_dissolve && !ctxt.rng.random_bool(alpha) {
             return None;
         }
         let geo_normal = Normal::from_vec((p[1] - p[0]).cross(&(p[2] - p[0])));
-        let mut shading_normal = if mesh.normals.is_empty() {
+        let mut shading_normal = if ctxt.bsdf_opts.disable_shading_normal || mesh.normals.is_empty()
+        {
             geo_normal
         } else {
             let normals = self.normals(mesh);
@@ -192,7 +193,9 @@ impl Object for Triangle {
                 b[0] * normals[0].vec() + b[1] * normals[1].vec() + b[2] * normals[2].vec(),
             )
         };
-        if let Some(bump_map) = &mesh.bump_map {
+        if !ctxt.bsdf_opts.disable_bump_map
+            && let Some(bump_map) = &mesh.bump_map
+        {
             let (dpdu, dpdv) = Self::calc_dpdu_dpdv(&p, &uv_vals);
             let shift = 0.0005;
             let shift_uv = uv + Uv::new(shift, 0.);
@@ -207,8 +210,16 @@ impl Object for Triangle {
             shading_normal = Normal::from_vec(dpdu.cross(&dpdv));
         }
         Some(
-            Intersection::new(ray.clone(), isect.t, point, geo_normal, uv, bsdf)
-                .set_shading_normal(shading_normal),
+            Intersection::new(
+                ray.clone(),
+                isect.t,
+                point,
+                geo_normal,
+                uv,
+                bsdf,
+                ctxt.bsdf_opts,
+            )
+            .set_shading_normal(shading_normal),
         )
     }
 
@@ -334,6 +345,7 @@ mod tests {
         let mut ctxt = IsectCtxt {
             rng: RandEngine::seed_from_u64(42),
             meshes: &meshes,
+            bsdf_opts: Default::default(),
         };
         let triangle = Triangle {
             mesh_idx: 0,

@@ -53,7 +53,12 @@ impl Quad {
         Some(Uv::new(a, b))
     }
 
-    fn isect_impl(&self, ray: &Ray, valid_t: Interval) -> Option<Intersection<'_>> {
+    fn isect_impl(
+        &self,
+        ray: &Ray,
+        valid_t: Interval,
+        ctxt: &IsectCtxt,
+    ) -> Option<Intersection<'_>> {
         let denom = self.normal.dot(&ray.d);
         if denom.abs() < 1e-8 {
             return None;
@@ -74,6 +79,7 @@ impl Quad {
             self.normal,
             uv,
             &self.bsdf,
+            ctxt.bsdf_opts,
         ))
     }
 }
@@ -87,13 +93,13 @@ impl Object for Quad {
         &self,
         ray: &Ray,
         valid_t: Interval,
-        _ctxt: &mut IsectCtxt,
+        ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
-        self.isect_impl(ray, valid_t)
+        self.isect_impl(ray, valid_t, ctxt)
     }
 
-    fn pdf_value(&self, ray: &Ray, _ctxt: &mut IsectCtxt<'_>) -> Float {
-        let Some(isect) = self.isect_impl(&ray, INF_RAY) else {
+    fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt<'_>) -> Float {
+        let Some(isect) = self.isect_impl(&ray, INF_RAY, ctxt) else {
             return 0.0;
         };
         let dist_sq = isect.t * isect.t;

@@ -1,3 +1,4 @@
+use crate::camera::BsdfDebugOpts;
 use crate::common::{Float, Interval, IntervalTrait, Vec2, Vec3, gamma};
 use crate::object::Object;
 use crate::rand::RandEngine;
@@ -476,6 +477,7 @@ impl ONB {
 pub struct IsectCtxt<'a> {
     pub rng: RandEngine,
     pub meshes: &'a [TriangleMesh],
+    pub bsdf_opts: BsdfDebugOpts,
 }
 
 #[cfg(test)]

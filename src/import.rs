@@ -111,15 +111,11 @@ fn handle_materials(
                 texture
             }
         } else {
-            let ambient = mul.unwrap_or([0.; 3]);
-            SolidColor::new(Spectrum::from_rgb_arr(ambient), store)
+            let color = mul.unwrap_or([0.; 3]);
+            SolidColor::new(Spectrum::from_rgb_arr(color), store)
         })
     };
-    let ambient = texture(
-        &mat.ambient_texture,
-        mat.ambient.map(|x| x.map(|x| x / 10.)),
-    )?;
-    // let ambient = texture(&mat.ambient_texture, mat.ambient)?;
+    let ambient = texture(&mat.ambient_texture, mat.ambient)?;
     let specular = texture(&mat.specular_texture, mat.specular)?;
     let diffuse = texture(&mat.diffuse_texture, mat.diffuse)?;
     let emissive = mat
@@ -193,10 +189,10 @@ pub fn import_scene_from_obj(file: &Path) -> Res<RenderJob> {
     let mut camera_opts = CameraOpts::default();
     camera_opts.look_from = Pos::new(0., 0., 2.);
     let sun = Sphere::new(
-        Pos::new(0., 1e10, 0.),
-        1e6,
+        Pos::new(0., 5e5, 0.),
+        5e4,
         Bsdf::DiffuseLight(DiffuseLight::new_with_color(
-            Spectrum::from_rgb(100., 100., 100.),
+            Spectrum::from_rgb(1., 0.95, 0.5) * 5.,
             scene.texture_store(),
         )),
     );

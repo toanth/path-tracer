@@ -30,7 +30,7 @@ mod transform;
 mod triangle;
 
 use crate::bsdf::{Bsdf, Dielectric, DiffuseLight, Lambertian, Metal};
-use crate::camera::{Camera, CameraOpts, DebugInfo, RenderOpts};
+use crate::camera::{BsdfDebugOpts, Camera, CameraOpts, DebugInfo, RenderOpts};
 use crate::common::{Degree, Float, Res, Vec3};
 use crate::export::write_ppm;
 use crate::film::Film;
@@ -51,8 +51,7 @@ use derive_more::Display;
 use itertools::Itertools;
 use spectrum::Spectrum;
 use std::env::args;
-use std::path::{Path, PathBuf};
-use std::str::FromStr;
+use std::path::Path;
 use std::sync::Arc;
 use strum_macros::EnumIter;
 
@@ -999,6 +998,7 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
                 num_threads: None,
                 interactive: false,
                 debug_info: DebugInfo::default(),
+                bsdf_opts: BsdfDebugOpts::default(),
             },
             &mut rng,
         )?,
@@ -1018,6 +1018,7 @@ fn select_scene(scene: Scenes) -> Res<RenderJob> {
                 num_threads: None,
                 interactive: false,
                 debug_info: DebugInfo::default(),
+                bsdf_opts: BsdfDebugOpts::default(),
             },
             &mut rng,
         )?,

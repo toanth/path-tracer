@@ -69,7 +69,7 @@ impl Sphere {
         let c = dist.norm_squared() - self.radius * self.radius;
         let v = dist - ray.d.vec() * half_b;
         let len = v.norm();
-        // b^2 - 4ac can be rearranged to 4 * this (a = 1 because ray.d is normalized); we skip the 4. because it cancels out later
+        // b^2 - 4ac can be rearranged to 4 * this (a = 1 because ray.d is normalized); we skip the 4* because it cancels out later
         let discriminant = (self.radius + len) * (self.radius - len);
         if discriminant < 0.0 {
             return None;
@@ -133,13 +133,14 @@ impl Object for Sphere {
     }
 
     fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt<'_>) -> Float {
-        let Some(isect) = self.isect_impl(ray, INF_RAY, ctxt) else {
+        if self.isect_impl(ray, INF_RAY, ctxt).is_none() {
             return 0.;
-        };
-        if isect.t < self.radius {
+        }
+        let dist_sq = (self.mid.at(ray.time) - ray.o).norm_squared();
+
+        if dist_sq < self.radius * self.radius {
             return 1. / (4. * PI);
         }
-        let dist_sq = isect.t * isect.t;
         let cos_theta_max = (1. - self.radius * self.radius / dist_sq).sqrt();
         let solid_angle = 2. * PI * (1.0 - cos_theta_max);
         1. / solid_angle.max(1e-8)

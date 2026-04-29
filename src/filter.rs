@@ -4,7 +4,7 @@ use enum_dispatch::enum_dispatch;
 use std::fmt::Debug;
 
 #[enum_dispatch]
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub enum Filter {
     Box(BoxFilter),
     Gauss(GaussFilter),

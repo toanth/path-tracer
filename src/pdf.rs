@@ -1,6 +1,6 @@
 use crate::common::{FRAC_1_PI, Float, PI};
 use crate::geo::{IsectCtxt, Normal, ONB, Pos, WorldDir};
-use crate::object::Object;
+use crate::object::{ObjList, Object};
 use crate::rand::{rand_dir, random_cosine_direction, random_phong_direction};
 use crate::ray::Ray;
 use enum_dispatch::enum_dispatch;
@@ -111,11 +111,11 @@ impl Pdf for PhongPdf {
 pub struct HittablePdf<'a> {
     origin: Pos,
     time: Float,
-    obj: &'a dyn Object,
+    obj: &'a ObjList,
 }
 
 impl<'a> HittablePdf<'a> {
-    pub fn new(obj: &'a dyn Object, origin: Pos, time: Float) -> Self {
+    pub fn new(obj: &'a ObjList, origin: Pos, time: Float) -> Self {
         Self { origin, time, obj }
     }
 }

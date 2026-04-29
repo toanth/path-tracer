@@ -218,10 +218,11 @@ impl Object for Rotate /*<AXIS>*/ {
     }
 }
 
+// Only meant to be used for a small number of objects
 #[derive(Debug)]
 pub struct ObjList {
-    objects: Vec<Arc<dyn Object>>,
-    bbox: AABB,
+    pub objects: Vec<Arc<dyn Object>>,
+    pub bbox: AABB,
 }
 
 impl ObjList {
@@ -259,7 +260,6 @@ impl Object for ObjList {
 
     fn pdf_value(&self, ray: &Ray, ctxt: &mut IsectCtxt<'_>) -> Float {
         let weight = 1. / self.objects.len() as Float;
-        // TODO: Not correct if objects occlude each other
         self.objects
             .iter()
             .map(|o| o.pdf_value(ray, ctxt))

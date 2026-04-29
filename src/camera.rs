@@ -72,8 +72,16 @@ pub struct RenderOpts {
     pub min_rr_prob: Float,
     /// Number of threads, or `None` to autodetect
     pub num_threads: Option<usize>,
+    /// Downweight samples where the maximum component is above this threshold.
+    /// Not physically correct because it loses energy (the image gets darker), but makes the image look better.
+    /// Set to infinity to disable
+    pub firefly_threshold: Float,
     /// If true, the ray tracer will iterate repeatedly over the image, with smaller spp per iteration
     pub interactive: bool,
+    /// If false, non-specular surfaces will sample directions according to a cosine distribution
+    pub sample_bsdf: bool,
+    /// If true, uses MIS between light sources and the BSDF.
+    pub sample_lights: bool,
     /// Unless `None`, the image records the average time the specified event happened instead of the color
     pub debug_info: DebugInfo,
     /// Allows changing BSDF options
@@ -88,7 +96,10 @@ impl RenderOpts {
             min_rr_depth: 1,
             min_rr_prob: 0.01,
             num_threads: None,
+            firefly_threshold: 10.0,
             interactive: false,
+            sample_bsdf: true,
+            sample_lights: true,
             debug_info: DebugInfo::None,
             bsdf_opts: BsdfDebugOpts::default(),
         }
@@ -100,7 +111,7 @@ impl RenderOpts {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq)]
 pub struct CameraOpts {
     pub film_size: PixelCoords,
     pub filter: Filter,
@@ -111,10 +122,6 @@ pub struct CameraOpts {
     pub look_at: Pos,
     pub vup: WorldDir,
     pub shutter_open: Float,
-    /// Downweight samples where the maximum component is above this threshold.
-    /// Not physically correct because it loses energy (the image gets darker), but makes the image look better.
-    /// Set to infinity to disable
-    pub firefly_threshold: Float,
 }
 
 impl CameraOpts {
@@ -168,7 +175,6 @@ impl Default for CameraOpts {
             vfov: 90.0,
             vup: WorldDir::normalize(0., 1., 0.),
             shutter_open: 0.0,
-            firefly_threshold: 10.0,
         }
     }
 }
@@ -361,7 +367,7 @@ impl Camera {
                         y,
                         tile.as_mut_slice(),
                         len,
-                        self.opts.firefly_threshold,
+                        opts.firefly_threshold,
                     );
                 }
             }

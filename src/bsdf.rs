@@ -278,7 +278,7 @@ impl Phong {
 impl BsdfTrait for Phong {
     fn emission(&self, isect: &Intersection, depth: usize) -> Spectrum {
         let mut emission = self.emissive.value(isect.uv, &isect.point);
-        if !isect.bsdf_opts.disable_ambient && depth <= 1 {
+        if !isect.bsdf_opts.disable_ambient && depth == 0 {
             emission += self.ambient.value(isect.uv, &isect.point);
         }
         emission

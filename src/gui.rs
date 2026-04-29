@@ -1,4 +1,4 @@
-use crate::camera::{Camera, CameraOpts, DebugInfo, RenderOpts};
+use crate::camera::{Camera, CameraOpts, DebugInfo};
 use crate::common::{Res, Vec3};
 use crate::export::{write_greyscale_dbg, write_image, write_ppm};
 use crate::import::import_scene_from_obj;
@@ -121,78 +121,73 @@ impl Gui {
 
             ui.separator();
 
-            let mut bsdf_opts = self.job.render_opts.bsdf_opts;
-            ui.checkbox(&mut bsdf_opts.disable_bump_map, "Disable bump mapping");
+            let mut opts = self.job.render_opts;
+            ui.checkbox(&mut opts.bsdf_opts.disable_bump_map, "Disable Bump Mapping").on_hover_text("Bump mapping changes surface normals according to a texture.");
             ui.checkbox(
-                &mut bsdf_opts.disable_shading_normal,
-                "Disable shading normals",
-            );
+                &mut opts.bsdf_opts.disable_shading_normal,
+                "Disable Shading Normals",
+            ).on_hover_text("If on, interpolate shading normals of each triangle (if present). If off, use geometric normals");
             ui.checkbox(
-                &mut bsdf_opts.disable_ambient,
-                "Disable ambient Phong component",
-            );
+                &mut opts.bsdf_opts.disable_ambient,
+                "Disable Ambient Phong Component",
+            ).on_hover_text("The ambient term isn't physically accurate and can lead to very unrealistic looking images");
             ui.checkbox(
-                &mut bsdf_opts.disable_dissolve,
-                "Disable dissolve Phong component",
-            );
+                &mut opts.bsdf_opts.disable_dissolve,
+                "Disable Dissolve Phong Component",
+            ).on_hover_text("The dissolve component approximates transparency by probabilistically not counting intersections");
             ui.separator();
 
-            let mut spp = self.job.render_opts.spp;
-            Slider::new(&mut spp, 1..=100_000)
-                .logarithmic(true)
-                .update_while_editing(false)
-                .text("Samples per Pixel")
-                .ui(ui);
             let mut num_threads = self
                 .job
                 .render_opts
                 .num_threads
                 .unwrap_or(rayon::current_num_threads());
+            Slider::new(&mut opts.spp, 1..=100_000)
+                .logarithmic(true)
+                .update_while_editing(false)
+                .text("Samples per Pixel")
+                .ui(ui);
             let max_threads = rayon::current_num_threads() * 2;
             Slider::new(&mut num_threads, 1..=max_threads)
                 .logarithmic(true)
                 .update_while_editing(false)
                 .text("# Threads")
                 .ui(ui);
-            let mut max_depth = self.job.render_opts.max_depth;
-            Slider::new(&mut max_depth, 1..=1000)
+            Slider::new(&mut opts.max_depth, 1..=1000)
                 .logarithmic(true)
                 .update_while_editing(false)
                 .text("Max Depth")
                 .ui(ui);
-            let mut min_rr_depth = self.job.render_opts.min_rr_depth;
-            Slider::new(&mut min_rr_depth, 1..=1000)
+            Slider::new(&mut opts.min_rr_depth, 1..=1000)
                 .logarithmic(true)
                 .update_while_editing(false)
                 .text("Min RR Depth")
                 .ui(ui);
-            let mut min_rr_prob = self.job.render_opts.min_rr_prob;
-            Slider::new(&mut min_rr_prob, 0. ..=0.1)
+            Slider::new(&mut opts.min_rr_prob, 0. ..=0.1)
                 .update_while_editing(false)
                 .text("Min RR Probability")
                 .ui(ui);
 
-            let mut debug_count = self.job.render_opts.debug_info;
+            Slider::new(&mut opts.firefly_threshold, 1. ..=10000.)
+                .logarithmic(true)
+                .update_while_editing(false)
+                .text("Firefly Threshold")
+                .ui(ui);
+
+            ui.checkbox(&mut opts.sample_bsdf, "Sample BSDF").on_hover_text("If off, an ideally diffuse cosine BSDF is sampled instead. Useful for debugging BSDF sampling issues");
+            ui.checkbox(&mut opts.sample_lights, "Sample Lights").on_hover_text("If on, perform MIS between the BSDF and light sources.");
+
             ComboBox::from_label("Debug")
-                .selected_text(debug_count.to_string())
+                .selected_text(opts.debug_info.to_string())
                 .show_ui(ui, |ui| {
                     for opt in DebugInfo::iter() {
-                        ui.selectable_value(&mut debug_count, opt, opt.to_string());
+                        ui.selectable_value(&mut opts.debug_info, opt, opt.to_string());
                     }
                 });
-            let opts = RenderOpts {
-                spp,
-                max_depth,
-                min_rr_depth,
-                min_rr_prob,
-                num_threads: Some(num_threads),
-                interactive: true,
-                debug_info: debug_count,
-                bsdf_opts,
-            };
+            opts.num_threads = Some(num_threads);
             if opts != self.job.render_opts {
                 self.job.camera.stop.store(true, Relaxed);
-                self.job.camera = Camera::new(self.cam_opts().clone());
+                self.job.camera = Camera::new(*self.cam_opts());
                 self.job.render_opts = opts;
                 self.start_render();
                 return;

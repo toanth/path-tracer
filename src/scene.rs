@@ -81,7 +81,10 @@ impl Scene {
         }
         let vec = mem::take(&mut self.bvh.objects);
         self.bvh = BVH::new(vec, &self.meshes);
-        eprintln!("Finished loading scene with {num_triangles} triangles");
+        eprintln!(
+            "Finished loading scene with {num_triangles} triangles, {0} light(s)",
+            self.lights.objects.len()
+        );
     }
 
     pub fn intersect<'a>(

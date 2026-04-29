@@ -460,14 +460,17 @@ impl ONB {
         self.0.tr_mul(&v)
     }
 
+    // tangent
     pub fn u(&self) -> Vec3 {
         Vec3::from(self.0.column(0))
     }
 
+    // bitangent
     pub fn v(&self) -> Vec3 {
         Vec3::from(self.0.column(1))
     }
 
+    // the normal vector
     pub fn w(&self) -> Vec3 {
         Vec3::from(self.0.column(2))
     }

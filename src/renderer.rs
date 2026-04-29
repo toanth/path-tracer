@@ -3,7 +3,7 @@ use crate::camera::{DebugInfo, RenderOpts};
 use crate::common::{Float, dir_to_rgb};
 use crate::geo::IsectCtxt;
 use crate::object::Object;
-use crate::pdf::{HittablePdf, MixturePdf, Pdf};
+use crate::pdf::{HittablePdf, MixturePdf, Pdf, SpherePdf, SurfacePdf};
 use crate::ray::Ray;
 use crate::scene::Scene;
 use crate::spectrum::{Spectrum, WaveLenCnt};
@@ -15,6 +15,8 @@ pub struct Renderer<'a> {
     min_rr_depth: usize,
     min_rr_prob: Float,
     max_depth: usize,
+    sample_lights: bool,
+    sample_bsdf: bool,
     debug_info: DebugInfo,
 }
 
@@ -27,6 +29,8 @@ impl<'a> Renderer<'a> {
             min_rr_depth,
             min_rr_prob: opts.min_rr_prob,
             max_depth,
+            sample_lights: opts.sample_lights,
+            sample_bsdf: opts.sample_bsdf,
             debug_info: opts.debug_info,
         }
     }
@@ -84,7 +88,7 @@ impl<'a> Renderer<'a> {
             depth += 1;
             let scatter_type = isect.bsdf.scatter_type(&isect, &mut ctxt.rng);
 
-            let surface_pdf = match scatter_type {
+            let mut surface_pdf = match scatter_type {
                 ScatterType::Specular(new_ray) => {
                     let Some(new_ray) = new_ray else {
                         break;
@@ -95,14 +99,22 @@ impl<'a> Renderer<'a> {
                 }
                 ScatterType::Diffuse(pdf) => pdf,
             };
-            let light_pdf = HittablePdf::new(&self.scene.lights, isect.point, ray.time);
-            let mixture_pdf = MixturePdf::new(&light_pdf, &surface_pdf);
-            let (dir, pdf_value) = mixture_pdf.generate(ctxt);
+            if !self.sample_bsdf {
+                // surface_pdf = SurfacePdf::CosinePdf(CosinePdf::new(isect.shading_normal));
+                surface_pdf = SurfacePdf::SpherePdf(SpherePdf);
+            }
+            let (dir, sampled_pdf) = if self.sample_lights {
+                let light_pdf = HittablePdf::new(&self.scene.lights, isect.point, ray.time);
+                let mixture_pdf = MixturePdf::new(&light_pdf, &surface_pdf);
+                mixture_pdf.generate(ctxt)
+            } else {
+                surface_pdf.generate(ctxt)
+            };
             let scattered = isect.spawn_ray(dir);
             // let scattering_pdf = isect.bsdf.pdf(&ray, &isect, &scattered);
-            let scattering_pdf = surface_pdf.value(scattered.d, ctxt);
+            let bsdf_pdf = surface_pdf.value(scattered.d, ctxt);
             let eval = isect.bsdf.eval(&isect, ray.d, scattered.d);
-            beta *= eval * (scattering_pdf / (pdf_value + 1e-9));
+            beta *= eval * (bsdf_pdf / (sampled_pdf + 1e-9));
             ray = scattered;
         }
         if self.debug_info == DebugInfo::NumBounces {

@@ -105,7 +105,7 @@ impl<'a> Renderer<'a> {
             }
             let (dir, sampled_pdf) = if self.sample_lights {
                 let light_pdf = HittablePdf::new(&self.scene.lights, isect.point, ray.time);
-                let mixture_pdf = MixturePdf::new(&light_pdf, &surface_pdf);
+                let mixture_pdf = MixturePdf::new(&surface_pdf, &light_pdf);
                 mixture_pdf.generate(ctxt)
             } else {
                 surface_pdf.generate(ctxt)

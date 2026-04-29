@@ -6,13 +6,14 @@ use crate::ray::Ray;
 use enum_dispatch::enum_dispatch;
 use rand::RngExt;
 use std::fmt::Debug;
-use std::mem;
 
 #[enum_dispatch]
 pub trait Pdf: Debug + Send + Sync {
     // takes an IsectCtxt because it might have to perform an intersection test
     fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt<'_>) -> Float;
     fn generate(&self, ctxt: &mut IsectCtxt<'_>) -> (WorldDir, Float);
+
+    fn roughness(&self) -> Float;
 }
 
 // More performant than heap allocation
@@ -34,6 +35,10 @@ impl Pdf for SpherePdf {
 
     fn generate(&self, ctxt: &mut IsectCtxt) -> (WorldDir, Float) {
         (rand_dir(&mut ctxt.rng), FRAC_1_PI / 4.)
+    }
+
+    fn roughness(&self) -> Float {
+        1.
     }
 }
 
@@ -63,6 +68,10 @@ impl Pdf for CosinePdf {
         );
         let value = self.value(dir, ctxt);
         (dir, value)
+    }
+
+    fn roughness(&self) -> Float {
+        1.
     }
 }
 
@@ -105,6 +114,10 @@ impl Pdf for PhongPdf {
         let value = self.value(dir, ctxt);
         (dir, value)
     }
+
+    fn roughness(&self) -> Float {
+        1. - self.specular_p
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -130,44 +143,49 @@ impl Pdf for HittablePdf<'_> {
         let dir = self.obj.sample_dir_from(&self.origin, self.time, ctxt);
         (dir, self.value(dir, ctxt))
     }
+
+    fn roughness(&self) -> Float {
+        unreachable!("HittablePdf does not come from a BSDF")
+    }
 }
 
-// todo: balance heuristic
 #[derive(Debug, Clone)]
 pub struct MixturePdf<'a> {
-    a: &'a dyn Pdf,
-    b: &'a dyn Pdf,
+    bsdf: &'a SurfacePdf,
+    lights: &'a HittablePdf<'a>,
 }
 
 impl<'a> MixturePdf<'a> {
-    pub fn new(a: &'a dyn Pdf, b: &'a dyn Pdf) -> MixturePdf<'a> {
-        MixturePdf { a, b }
+    pub fn new(bsdf: &'a SurfacePdf, lights: &'a HittablePdf) -> MixturePdf<'a> {
+        MixturePdf { bsdf, lights }
     }
 }
 
 impl Pdf for MixturePdf<'_> {
     // MIS using the balance heuristic, which is optimal in the one-sample model
     fn value(&self, dir: WorldDir, ctxt: &mut IsectCtxt<'_>) -> Float {
-        // let a = self.a.value(dir, ctxt);
-        // let b = self.b.value(dir, ctxt);
-        // let weight = power_heuristic(a, b);
-        (self.a.value(dir, ctxt) + self.b.value(dir, ctxt)) * 0.5 /*/ weight*/
+        let bsdf_p = 0.7 - self.bsdf.roughness() / 5.;
+        self.bsdf.value(dir, ctxt) * bsdf_p + self.lights.value(dir, ctxt) * (1. - bsdf_p)
     }
 
     fn generate(&self, ctxt: &mut IsectCtxt<'_>) -> (WorldDir, Float) {
-        let mut a = &self.a;
-        let mut b = &self.b;
-        // TODO: Make this depend on the roughness of the material
-        if ctxt.rng.random_bool(0.5) {
-            mem::swap(&mut a, &mut b);
-        }
-        let (dir, value_a) = a.generate(ctxt);
-        let value_b = b.value(dir, ctxt);
-        let value = (value_a + value_b) * 0.5;
+        // The more diffuse the surface is, the less important it is to sample from it
+        let bsdf_sampling_p = 0.7 - self.bsdf.roughness() / 5.;
+        let dir;
+        let value_bsdf;
+        let value_lights;
+        if ctxt.rng.random_bool(bsdf_sampling_p) {
+            (dir, value_bsdf) = self.bsdf.generate(ctxt);
+            value_lights = self.lights.value(dir, ctxt);
+        } else {
+            (dir, value_lights) = self.lights.generate(ctxt);
+            value_bsdf = self.bsdf.value(dir, ctxt);
+        };
+        let value = value_bsdf * bsdf_sampling_p + value_lights * (1. - bsdf_sampling_p);
         (dir, value)
     }
-}
 
-fn power_heuristic(a_pdf: Float, b_pdf: Float) -> Float {
-    a_pdf * a_pdf / (a_pdf * a_pdf + b_pdf * b_pdf)
+    fn roughness(&self) -> Float {
+        unreachable!("MixturePdf does not come directly from a BSDF")
+    }
 }

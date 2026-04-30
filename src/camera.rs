@@ -361,14 +361,12 @@ impl Camera {
                     };
                     let sample = renderer.trace(ray, &mut ctxt);
                     rng = ctxt.rng;
-                    filter.insert(
-                        sample,
-                        x,
-                        y,
-                        tile.as_mut_slice(),
-                        len,
-                        opts.firefly_threshold,
-                    );
+                    let firefly_threshold = if opts.debug_info == DebugInfo::None {
+                        opts.firefly_threshold
+                    } else {
+                        Float::INFINITY
+                    };
+                    filter.insert(sample, x, y, tile.as_mut_slice(), len, firefly_threshold);
                 }
             }
         }

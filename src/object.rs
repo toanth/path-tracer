@@ -60,7 +60,7 @@ impl Object for EnvMap {
         _valid_t: Interval,
         ctxt: &mut IsectCtxt,
     ) -> Option<Intersection<'_>> {
-        let t = Float::INFINITY;
+        let t = 1.;
         let p = Pos::from(ray.d.vec());
         let r = FRAC_1_PI * p.z.clamp(-1., 1.).acos() / (p.x * p.x + p.y * p.y + 1e-6).sqrt();
         let uv = Uv::new(p.x * r / 2. + 0.5, p.y * r / 2. + 0.5);

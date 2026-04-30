@@ -60,16 +60,13 @@ impl<'a> Renderer<'a> {
                 DebugInfo::NumBounces => {}
                 DebugInfo::NumAABBIntersections => res += Spectrum::repeat(isect.debug_cnt),
                 DebugInfo::GeoNormals => {
-                    res = dir_to_rgb(isect.geo_normal.0);
-                    break;
+                    return dir_to_rgb(isect.geo_normal.0);
                 }
                 DebugInfo::ShadingNormals => {
-                    res = dir_to_rgb(isect.shading_normal.0);
-                    break;
+                    return dir_to_rgb(isect.shading_normal.0);
                 }
                 DebugInfo::DistanceToCam => {
-                    res = Spectrum::repeat((isect.point - ray.o).norm() as WaveLenCnt);
-                    break;
+                    return Spectrum::repeat(isect.t as WaveLenCnt);
                 }
             }
             if depth >= self.max_depth {
